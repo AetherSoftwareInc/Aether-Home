@@ -1,10 +1,24 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
 }
+
+/*
+ * FESTER SIGNATURSCHLÜSSEL = Einstellungen bleiben bei Updates erhalten.
+ * Android installiert ein Update nur, wenn es mit demselben Schlüssel signiert ist wie die
+ * installierte Version. Ein anderer Schlüssel erzwingt Deinstallieren -> alle Daten wären weg.
+ * Deshalb werden Debug- UND Release-Builds mit demselben Schlüssel aus keystore.properties signiert.
+ * keystore.properties und *.jks sind in .gitignore – NIE committen, aber unbedingt sichern!
+ */
+val keystoreProps = Properties().apply {
+    val f = rootProject.file("keystore.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+val hasReleaseKey = keystoreProps.getProperty("storeFile")?.let { rootProject.file(it).exists() } == true
 
 android {
     namespace = "com.aether.home"
@@ -16,18 +30,33 @@ android {
         // Hinweis: Ab targetSdk 36 ignoriert Android 16 auf großen Displays (sw >= 600dp)
         // Orientierungs-Sperren. Siehe README, Abschnitt "Landscape-Lock".
         targetSdk = 35
+        // Bei JEDEM neuen Build für Updates erhöhen (Android verweigert Downgrades).
         versionCode = 1
         versionName = "0.1.0"
     }
 
+    signingConfigs {
+        if (hasReleaseKey) {
+            create("aether") {
+                storeFile = rootProject.file(keystoreProps.getProperty("storeFile"))
+                storePassword = keystoreProps.getProperty("storePassword")
+                keyAlias = keystoreProps.getProperty("keyAlias")
+                keyPassword = keystoreProps.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
+        debug {
+            if (hasReleaseKey) signingConfig = signingConfigs.getByName("aether")
+        }
         release {
             // R8 + Ressourcen-Shrinking: kleinere APK, schnellerer Start, mehr RAM für On-Device-KI.
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // PLATZHALTER: eigene Signing-Config für Releases hinterlegen.
-            signingConfig = signingConfigs.getByName("debug")
+            // Ohne keystore.properties: Debug-Schlüssel (nur zum Testen – Updates später nicht möglich!).
+            signingConfig = signingConfigs.getByName(if (hasReleaseKey) "aether" else "debug")
         }
     }
 

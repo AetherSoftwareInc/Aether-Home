@@ -2,6 +2,7 @@ package com.aether.home.data
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -19,7 +20,16 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import java.io.IOException
 
-private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "aether_settings")
+/**
+ * Einstellungs-Speicher. Bleibt bei App-Updates erhalten (siehe [SettingsMigrations]).
+ * Ist die Datei beschädigt (z. B. Stromausfall beim Schreiben), wird sie zurückgesetzt statt die App abstürzen zu lassen.
+ * Dateiname NIE ändern – sonst wären nach einem Update alle Einstellungen weg.
+ */
+private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "aether_settings",
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+    produceMigrations = { SettingsMigrations.all },
+)
 
 const val SYSTEM_VOICE_ID = "system"
 

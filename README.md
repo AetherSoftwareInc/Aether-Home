@@ -46,6 +46,28 @@ Voraussetzungen: Android Studio (Ladybug oder neuer) bzw. JDK 17+ und Android SD
 
 Versionen stehen zentral in `gradle/libs.versions.toml` (AGP 8.7.3, Kotlin 2.1.0, Compose BOM 2024.12.01). Bei Bedarf dort anheben.
 
+## APK bauen, Updates & gespeicherte Einstellungen
+
+**APK bauen** (Android Studio oder Kommandozeile, mit Android SDK 35):
+```bash
+./gradlew :app:assembleRelease   # → app/build/outputs/apk/release/app-release.apk (signiert, verkleinert)
+./gradlew :app:assembleDebug     # → app/build/outputs/apk/debug/app-debug.apk
+```
+
+**Einstellungen bleiben bei jedem Update erhalten.** Alles, was du einstellst, liegt lokal in DataStore:
+Zustimmung zu den Rechtstexten, Energiemodus, Wake-Word an/aus, Empfindlichkeit, angelernte Aussprache und Gegenbeispiele, gewählte Stimme, Sprechtempo, Download über mobile Daten, Ort fürs Wetter und Nachrichtenquelle.
+Heruntergeladene Stimmpakete liegen in `files/voices/` und bleiben ebenfalls erhalten. Android behält diese Daten bei einem Update, wenn drei Bedingungen erfüllt sind:
+
+1. **Gleiche `applicationId`** (`com.aether.home`) – nie ändern.
+2. **Gleicher Signaturschlüssel.** `app/build.gradle.kts` signiert Debug- *und* Release-Builds mit dem Schlüssel aus `keystore.properties` → `signing/aether-release.jks`. Beide Dateien sind absichtlich **nicht im Git** (das Repo ist öffentlich). **Sicher aufbewahren!** Ohne diesen Schlüssel kann keine künftige Version als Update installiert werden; man müsste deinstallieren, und dann sind die Einstellungen weg.
+3. **`versionCode` erhöhen** bei jeder neuen Version (`app/build.gradle.kts`).
+
+Für spätere Versionen mit neuen oder umgebauten Einstellungen gilt (siehe `data/SettingsMigrations.kt`):
+- Bestehende Schlüssel und den Dateinamen `aether_settings` nie umbenennen. Neue Einstellungen bekommen einfach einen Default.
+- Ist ein Umbau nötig, `CURRENT_SCHEMA` erhöhen und einen Migrationsschritt ergänzen. Er läuft automatisch genau einmal nach dem Update.
+
+**Auto-Update (später):** Vorgesehen ist ein `UpdateChecker`. Er liest eine Versions-JSON von deinem Server, vergleicht den `versionCode`, lädt die APK und installiert sie über `PackageInstaller` (Berechtigung `REQUEST_INSTALL_PACKAGES`). Bei Vertrieb über Google Play übernimmt Play das, In-App-Updates gehen über die Play Core API. Weil alle Versionen mit demselben Schlüssel signiert sind, bleiben die Einstellungen auch dabei erhalten.
+
 ---
 
 ## Kernkomponenten
