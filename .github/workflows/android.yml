@@ -9,7 +9,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      # Das Repo nutzt SHA-256-Objekte; actions/checkout unterstuetzt das nicht,
+      # ein normales git clone erkennt das Format automatisch.
+      - name: Checkout (SHA-256-Repo)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git clone --no-checkout "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" .
+          git checkout --detach "${{ github.sha }}"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
