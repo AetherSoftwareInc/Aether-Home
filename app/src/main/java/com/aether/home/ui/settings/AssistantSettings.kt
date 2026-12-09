@@ -1,0 +1,204 @@
+package com.aether.home.ui.settings
+
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.aether.home.core.wakeword.WakeWordCalibrator
+import com.aether.home.core.wakeword.WakeWordMatcher
+import com.aether.home.core.wakeword.WakeWordProfile
+import com.aether.home.ui.components.LocalAppContainer
+import com.aether.home.ui.components.PlaceholderNote
+import com.aether.home.ui.theme.AetherColors
+import com.aether.home.voice.wakeword.CaptureResult
+import com.aether.home.voice.wakeword.describe
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+
+@Composable
+internal fun AssistantSettingsSection() {
+    val c = LocalAppContainer.current
+    val scope = rememberCoroutineScope()
+    val settings = rememberSettings()
+    val wakeState by c.wakeWord.state.collectAsStateWithLifecycle()
+    val profile by c.wakeWord.profile.collectAsStateWithLifecycle()
+    var showCalibration by remember { mutableStateOf(false) }
+    var testResult by remember { mutableStateOf<String?>(null) }
+    var sensitivity by remember(profile.sensitivity) { mutableFloatStateOf(profile.sensitivity) }
+
+    val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        c.wakeWord.refreshPermission()
+        if (granted) scope.launch { c.settings.setWakeWordEnabled(true) }
+    }
+
+    SettingRow("Aktivierungswort „${profile.wakeWord}“", "Status: ${wakeState.label}") {
+        Switch(
+            checked = settings.wakeWordEnabled,
+            onCheckedChange = { on ->
+                if (on && !c.wakeWord.hasMicPermission()) micPermission.launch(Manifest.permission.RECORD_AUDIO)
+                else scope.launch { c.settings.setWakeWordEnabled(on) }
+            },
+        )
+    }
+
+    Text(
+        "Empfindlichkeit: ${(sensitivity * 100).roundToInt()} % · Mindest-Ähnlichkeit ${(WakeWordProfile(sensitivity = sensitivity).threshold * 100).roundToInt()} %",
+        style = MaterialTheme.typography.titleMedium,
+    )
+    Slider(
+        value = sensitivity,
+        onValueChange = { sensitivity = it },
+        onValueChangeFinished = { scope.launch { c.settings.setWakeWordProfile(profile.copy(sensitivity = sensitivity).encode()) } },
+    )
+    Text("Niedrig = weniger Fehlaktivierungen · Hoch = reagiert auch auf undeutlichere Aussprache.", style = MaterialTheme.typography.bodySmall, color = AetherColors.TextDim)
+
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(onClick = { showCalibration = true }) { Text("Aussprache anlernen") }
+        OutlinedButton(onClick = {
+            scope.launch {
+                testResult = "Sag jetzt „${profile.wakeWord}“ – oder ein anderes Wort zum Gegentest …"
+                testResult = when (val r = c.wakeWord.captureUtterance()) {
+                    is CaptureResult.Heard -> {
+                        val d = WakeWordMatcher(profile).evaluate(r.alternatives)
+                        val heard = r.alternatives.first()
+                        if (d.detected) "✓ Würde auslösen – gehört „$heard“, Ähnlichkeit ${(d.score * 100).roundToInt()} %"
+                        else "✗ Würde NICHT auslösen – gehört „$heard“, ${(d.score * 100).roundToInt()} % (${d.reason})"
+                    }
+                    else -> r.describe()
+                }
+            }
+        }) { Text("Erkennung testen") }
+        TextButton(onClick = {
+            scope.launch { c.settings.setWakeWordProfile(WakeWordProfile(sensitivity = profile.sensitivity).encode()) }
+        }) { Text("Angelerntes zurücksetzen") }
+    }
+    testResult?.let { Text(it) }
+
+    InfoTable(
+        listOf(
+            "Angelernte Varianten" to profile.aliases.joinToString().ifEmpty { "–" },
+            "Wird ignoriert" to profile.negatives.sorted().joinToString(),
+        ),
+    )
+    PlaceholderNote(
+        "Produktiv-Empfehlung: Für dauerhaftes, stromsparendes Mithören einen Keyword-Spotter " +
+            "(openWakeWord, sherpa-onnx KWS oder Porcupine) als Stufe 1 in WakeWordController einhängen. " +
+            "Hier dient der Android-Spracherkenner als Referenz-Implementierung.",
+    )
+
+    if (showCalibration) WakeWordCalibrationDialog(onDismiss = { showCalibration = false })
+}
+
+/**
+ * Hörproben-Dialog: erst ~5× das Aktivierungswort sprechen, optional Gegenproben
+ * (Namen/Wörter, die nicht auslösen sollen, z. B. „Harald“). Danach speichern.
+ */
+@Composable
+private fun WakeWordCalibrationDialog(onDismiss: () -> Unit) {
+    val c = LocalAppContainer.current
+    val scope = rememberCoroutineScope()
+    val calibrator = remember { WakeWordCalibrator(c.wakeWord.profile.value) }
+    var negativeMode by remember { mutableStateOf(false) }
+    var listening by remember { mutableStateOf(false) }
+    var accepted by remember { mutableIntStateOf(0) }
+    var forceCandidate by remember { mutableStateOf<String?>(null) }
+    val log = remember { mutableStateListOf<String>() }
+
+    DisposableEffect(Unit) {
+        c.idle.hold("calibration")
+        onDispose { c.idle.release("calibration") }
+    }
+
+    fun record() {
+        if (listening) return
+        listening = true
+        forceCandidate = null
+        scope.launch {
+            val r = c.wakeWord.captureUtterance()
+            listening = false
+            if (r !is CaptureResult.Heard) {
+                log.add(0, "⚠ ${r.describe()}")
+                return@launch
+            }
+            val fb = if (negativeMode) calibrator.addNegativeSample(r.alternatives) else calibrator.addPositiveSample(r.alternatives)
+            accepted = calibrator.acceptedPositives
+            val symbol = when (fb.status) {
+                WakeWordCalibrator.Status.MATCHES_ALREADY, WakeWordCalibrator.Status.ALIAS_ADDED -> "✓"
+                WakeWordCalibrator.Status.NEGATIVE_ADDED -> "🚫"
+                else -> "⚠"
+            }
+            if (fb.status == WakeWordCalibrator.Status.TOO_DIFFERENT) forceCandidate = fb.heard
+            log.add(0, "$symbol ${fb.message}")
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier.fillMaxWidth(0.82f),
+        title = { Text("Aussprache von „Aether“ anlernen") },
+        text = {
+            Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(selected = !negativeMode, onClick = { negativeMode = false }, label = { Text("Hörproben") })
+                        FilterChip(selected = negativeMode, onClick = { negativeMode = true }, label = { Text("Gegenproben") })
+                    }
+                    Text(
+                        if (negativeMode) "Sag ein Wort oder einen Namen, auf den Aether NICHT reagieren soll (z. B. „Harald“)."
+                        else "Sag „Aether“ so, wie du es normalerweise sagst. Empfohlen: ${WakeWordCalibrator.RECOMMENDED_SAMPLES} Proben " +
+                            "(bisher $accepted).",
+                    )
+                    Button(onClick = ::record, enabled = !listening) { Text(if (listening) "Ich höre …" else "Probe aufnehmen") }
+                    forceCandidate?.let { cand ->
+                        OutlinedButton(onClick = {
+                            log.add(0, "✓ ${calibrator.acceptAlias(cand).message}")
+                            accepted = calibrator.acceptedPositives
+                            forceCandidate = null
+                        }) { Text("„$cand“ trotzdem übernehmen") }
+                    }
+                }
+                Column(Modifier.weight(1f).heightIn(max = 220.dp).verticalScroll(rememberScrollState())) {
+                    if (log.isEmpty()) Text("Noch keine Proben.", color = AetherColors.TextDim)
+                    log.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = {
+                c.appScope.launch { c.settings.setWakeWordProfile(calibrator.result().encode()) }
+                onDismiss()
+            }) { Text("Speichern") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Abbrechen") } },
+    )
+}

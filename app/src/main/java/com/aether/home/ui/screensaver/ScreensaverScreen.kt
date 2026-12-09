@@ -1,0 +1,283 @@
+package com.aether.home.ui.screensaver
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.aether.home.core.screensaver.CardLayout
+import com.aether.home.core.screensaver.Decoration
+import com.aether.home.core.screensaver.ScreensaverScheduler
+import com.aether.home.core.screensaver.ScreensaverSlot
+import com.aether.home.core.screensaver.ScreensaverTab
+import com.aether.home.ui.components.LocalAppContainer
+import com.aether.home.ui.components.LocalPowerProfile
+import com.aether.home.ui.components.motion
+import com.aether.home.ui.components.shiftHue
+import com.aether.home.ui.theme.AetherColors
+import kotlinx.coroutines.delay
+
+/**
+ * Bildschirmschoner: rotiert durch 20 Karten. Reihenfolge und Aussehen plant der
+ * [ScreensaverScheduler] (core) – jede Karte wirkt pro Durchlauf leicht anders
+ * (Layout, Dekoration, Farbton ±18°, Position, Größe). Die Positionsvariation dient
+ * zugleich als Einbrennschutz für OLED-Displays.
+ *
+ * Performance: Nur die sichtbare Karte ist komponiert; Ticker (Uhr) laufen nur in dieser Karte,
+ * Wechselintervall/Animationen/Helligkeit kommen aus dem Energieprofil.
+ */
+@Composable
+fun ScreensaverScreen() {
+    val c = LocalAppContainer.current
+    val profile = LocalPowerProfile.current
+    val scheduler = remember { ScreensaverScheduler(seed = System.currentTimeMillis()) }
+
+    // Online-Karten nur zeigen, wenn Daten vorliegen (auch zwischengespeicherte, offline).
+    val isAvailable: (ScreensaverTab) -> Boolean = { tab ->
+        when (tab) {
+            ScreensaverTab.WEATHER_NOW, ScreensaverTab.WEATHER_FORECAST, ScreensaverTab.SUN_TIMES ->
+                c.weather.state.value.data != null
+            ScreensaverTab.NEWS_TOP, ScreensaverTab.NEWS_BRIEFING -> !c.news.state.value.data.isNullOrEmpty()
+            else -> true
+        }
+    }
+    var slot by remember { mutableStateOf(scheduler.next(isAvailable)) }
+    LaunchedEffect(profile.screensaverRotationMs) {
+        while (true) {
+            delay(profile.screensaverRotationMs)
+            slot = scheduler.next(isAvailable)
+        }
+    }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            // Berührungen verbrauchen, damit der "Aufweck-Tipp" nichts darunter auslöst.
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) awaitPointerEvent().changes.forEach { it.consume() }
+                }
+            },
+    ) {
+        AnimatedContent(
+            targetState = slot,
+            contentKey = { it.index },
+            transitionSpec = {
+                (fadeIn(profile.motion(900)) + scaleIn(profile.motion(900), initialScale = 0.98f)) togetherWith
+                    fadeOut(profile.motion(500))
+            },
+            label = "screensaver",
+        ) { s ->
+            ScreensaverCard(s, tabContent(s), dim = profile.screensaverDim)
+        }
+        Text(
+            "${slot.tab.title} · Tippen zum Zurückkehren",
+            style = MaterialTheme.typography.labelMedium,
+            color = Color.White.copy(alpha = 0.35f * profile.screensaverDim),
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp),
+        )
+    }
+}
+
+@Composable
+private fun ScreensaverCard(slot: ScreensaverSlot, content: TabContent, dim: Float) {
+    val v = slot.variation
+    val accent = remember(v.hueShift) { AetherColors.Accent.shiftHue(v.hueShift) }
+    val shape = RoundedCornerShape(v.cornerRadiusDp.dp)
+
+    Box(Modifier.fillMaxSize().padding(horizontal = 56.dp, vertical = 36.dp)) {
+        Box(
+            Modifier
+                .align(BiasAlignment(v.biasX, v.biasY))
+                .fillMaxWidth(0.74f)
+                .fillMaxHeight(0.8f)
+                .graphicsLayer {
+                    scaleX = v.scale
+                    scaleY = v.scale
+                    alpha = dim
+                }
+                .decoration(v.decoration, accent, shape)
+                .clip(shape)
+                .background(AetherColors.Surface.copy(alpha = 0.55f))
+                .padding(32.dp),
+        ) {
+            when (v.layout) {
+                CardLayout.CENTERED -> Column(
+                    Modifier.fillMaxSize(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Header(slot.tab.title, content.icon, accent)
+                    Spacer(Modifier.height(14.dp))
+                    Main(content, accent, centered = true)
+                }
+                CardLayout.HERO_LEFT -> Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(content.icon, fontSize = 88.sp)
+                    Spacer(Modifier.width(32.dp))
+                    Column {
+                        Header(slot.tab.title, null, accent)
+                        Spacer(Modifier.height(10.dp))
+                        Main(content, accent, centered = false)
+                    }
+                }
+                CardLayout.SPLIT -> Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Header(slot.tab.title, content.icon, accent)
+                        Spacer(Modifier.height(10.dp))
+                        Headline(content, accent)
+                        content.subline?.let { Text(it, color = AetherColors.TextDim, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                    }
+                    VerticalDivider(Modifier.padding(horizontal = 24.dp).fillMaxHeight(0.7f), color = accent.copy(alpha = 0.35f))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Details(content, accent)
+                    }
+                }
+                CardLayout.CORNER -> Box(Modifier.fillMaxSize()) {
+                    Header(slot.tab.title, null, accent, Modifier.align(Alignment.TopStart))
+                    Text(content.icon, fontSize = 96.sp, modifier = Modifier.align(Alignment.TopEnd).graphicsLayer { alpha = 0.55f })
+                    Column(Modifier.align(Alignment.BottomStart)) { Main(content, accent, centered = false) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Header(title: String, icon: String?, accent: Color, modifier: Modifier = Modifier) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        if (icon != null) {
+            Text(icon, fontSize = 22.sp)
+            Spacer(Modifier.width(10.dp))
+        }
+        Text(title.uppercase(), style = MaterialTheme.typography.labelLarge, letterSpacing = 3.sp, color = accent)
+    }
+}
+
+@Composable
+private fun Main(content: TabContent, accent: Color, centered: Boolean) {
+    Column(horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start) {
+        if (content.visual == TabVisual.BREATH) BreathingCircle(accent) else Headline(content, accent)
+        content.subline?.let {
+            Text(it, style = MaterialTheme.typography.titleMedium, color = AetherColors.TextDim, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        Spacer(Modifier.height(10.dp))
+        Details(content, accent)
+    }
+}
+
+@Composable
+private fun Headline(content: TabContent, accent: Color) {
+    Text(
+        content.headline,
+        fontSize = if (content.compact) 28.sp else 60.sp,
+        lineHeight = if (content.compact) 34.sp else 64.sp,
+        color = AetherColors.Text,
+        maxLines = if (content.compact) 3 else 1,
+        overflow = TextOverflow.Ellipsis,
+    )
+    content.progress?.let {
+        Spacer(Modifier.height(8.dp))
+        LinearProgressIndicator(
+            progress = { it },
+            color = accent,
+            trackColor = accent.copy(alpha = 0.15f),
+            modifier = Modifier.width(260.dp).height(6.dp).clip(RoundedCornerShape(3.dp)),
+        )
+    }
+}
+
+@Composable
+private fun Details(content: TabContent, accent: Color) {
+    content.details.take(5).forEach { line ->
+        Text(line, style = MaterialTheme.typography.bodyLarge, color = AetherColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+    content.note?.let {
+        Spacer(Modifier.height(6.dp))
+        Text(it, style = MaterialTheme.typography.bodySmall, color = accent.copy(alpha = 0.8f))
+    }
+}
+
+/** Atem-Übung; im Energiesparmodus statisch. */
+@Composable
+private fun BreathingCircle(accent: Color) {
+    val profile = LocalPowerProfile.current
+    val scale = if (profile.animationsEnabled) {
+        rememberInfiniteTransition(label = "breath")
+            .animateFloat(0.55f, 1f, infiniteRepeatable(tween(4_000), RepeatMode.Reverse), label = "breathScale")
+    } else {
+        null
+    }
+    Box(Modifier.size(120.dp), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier
+                .size(120.dp)
+                .graphicsLayer {
+                    val s = scale?.value ?: 0.8f
+                    scaleX = s
+                    scaleY = s
+                }
+                .background(Brush.radialGradient(listOf(accent.copy(alpha = 0.6f), Color.Transparent)), CircleShape),
+        )
+    }
+}
+
+private fun Modifier.decoration(d: Decoration, accent: Color, shape: Shape): Modifier = when (d) {
+    Decoration.NONE -> this
+    Decoration.FRAME -> border(1.dp, accent.copy(alpha = 0.45f), shape)
+    Decoration.GLOW -> drawBehind {
+        val center = Offset(size.width * 0.2f, size.height * 0.25f)
+        val radius = size.maxDimension * 0.6f
+        drawCircle(Brush.radialGradient(listOf(accent.copy(alpha = 0.22f), Color.Transparent), center, radius), radius, center)
+    }
+    Decoration.UNDERLINE -> drawBehind {
+        val h = 4.dp.toPx()
+        drawRect(accent.copy(alpha = 0.7f), topLeft = Offset(0f, size.height - h), size = Size(size.width * 0.3f, h))
+    }
+}

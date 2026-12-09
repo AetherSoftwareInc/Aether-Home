@@ -1,0 +1,44 @@
+{
+  "_hinweis": "Beispielkatalog. Für Produktion: Dateien auf eigenem CDN spiegeln, sha256 eintragen (leer = keine Prüfung) und Lizenzen prüfen. Für sherpa-onnx werden zusätzlich tokens.txt und espeak-ng-data benötigt (vorkonvertierte Pakete: github.com/k2-fsa/sherpa-onnx/releases, Tag tts-models).",
+  "packs": [
+    {
+      "id": "de_thorsten_medium",
+      "displayName": "Thorsten – natürlich (Deutsch)",
+      "language": "de-DE",
+      "engine": "PIPER_VITS",
+      "quality": "mittel",
+      "sizeBytes": 63000000,
+      "license": "Thorsten-Voice (CC0) – vor Release prüfen",
+      "files": [
+        { "name": "model.onnx", "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/de/de_DE/thorsten/medium/de_DE-thorsten-medium.onnx", "sha256": "" },
+        { "name": "model.onnx.json", "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/de/de_DE/thorsten/medium/de_DE-thorsten-medium.onnx.json", "sha256": "" }
+      ]
+    },
+    {
+      "id": "de_thorsten_high",
+      "displayName": "Thorsten – hohe Qualität (Deutsch)",
+      "language": "de-DE",
+      "engine": "PIPER_VITS",
+      "quality": "hoch",
+      "sizeBytes": 114000000,
+      "license": "Thorsten-Voice (CC0) – vor Release prüfen",
+      "files": [
+        { "name": "model.onnx", "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/de/de_DE/thorsten/high/de_DE-thorsten-high.onnx", "sha256": "" },
+        { "name": "model.onnx.json", "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/de/de_DE/thorsten/high/de_DE-thorsten-high.onnx.json", "sha256": "" }
+      ]
+    },
+    {
+      "id": "de_kerstin_low",
+      "displayName": "Kerstin – schlank (Deutsch)",
+      "language": "de-DE",
+      "engine": "PIPER_VITS",
+      "quality": "niedrig",
+      "sizeBytes": 63000000,
+      "license": "siehe MODEL_CARD des Pakets – vor Release prüfen",
+      "files": [
+        { "name": "model.onnx", "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/de/de_DE/kerstin/low/de_DE-kerstin-low.onnx", "sha256": "" },
+        { "name": "model.onnx.json", "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/de/de_DE/kerstin/low/de_DE-kerstin-low.onnx.json", "sha256": "" }
+      ]
+    }
+  ]
+}

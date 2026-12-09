@@ -1,0 +1,211 @@
+package com.aether.home.voice.wakeword
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Handler
+import android.os.Looper
+import android.speech.SpeechRecognizer
+import androidx.core.content.ContextCompat
+import com.aether.home.core.wakeword.WakeWordDecision
+import com.aether.home.core.wakeword.WakeWordMatcher
+import com.aether.home.core.wakeword.WakeWordProfile
+import com.aether.home.data.SettingsRepository
+import com.aether.home.system.PowerModeController
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.coroutines.resume
+
+enum class WakeState(val label: String) {
+    DISABLED("Aus"),
+    NO_PERMISSION("Mikrofon-Berechtigung fehlt"),
+    UNAVAILABLE("Keine Spracherkennung auf dem Gerät"),
+    PAUSED_BY_POWER_MODE("Pausiert (Akku sparen) – Mikrofon antippen"),
+    LISTENING("Hört auf „Aether“"),
+    CAPTURING("Hört zu …"),
+}
+
+sealed interface CaptureResult {
+    data class Heard(val alternatives: List<String>) : CaptureResult
+    data object NoPermission : CaptureResult
+    data object Unavailable : CaptureResult
+    data class Error(val code: Int) : CaptureResult
+}
+
+fun CaptureResult.describe(): String = when (this) {
+    is CaptureResult.Heard -> "Gehört: „${alternatives.firstOrNull().orEmpty()}“"
+    CaptureResult.NoPermission -> "Mikrofon-Berechtigung fehlt – bitte in den Einstellungen freigeben."
+    CaptureResult.Unavailable -> "Auf diesem Gerät ist keine Spracherkennung verfügbar."
+    is CaptureResult.Error -> when (code) {
+        SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Nichts verstanden – bitte noch einmal."
+        SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Spracherkennung benötigt gerade eine Internetverbindung."
+        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Spracherkennung ist beschäftigt – kurz warten."
+        else -> "Spracherkennung fehlgeschlagen (Code $code)."
+    }
+}
+
+/** Erkanntes Wake-Word inkl. evtl. direkt angehängtem Befehl ("Aether, wie spät ist es?"). */
+data class WakeEvent(val decision: WakeWordDecision, val command: String?)
+
+/**
+ * Zweistufige Aktivierung:
+ *   Stufe 1 (Audio -> Kandidat):  hier der Android-SpeechRecognizer in einer Schleife.
+ *           PLATZHALTER für Produktion: dedizierter Keyword-Spotter (openWakeWord / sherpa-onnx KWS /
+ *           Porcupine) mit ~1 % CPU, der erst bei einem Treffer den Recognizer startet.
+ *   Stufe 2 (Kandidat -> Entscheidung): [WakeWordMatcher] mit persönlichem Profil (Aliase, Gegenbeispiele).
+ *
+ * Läuft nur im Vordergrund ([run] wird über repeatOnLifecycle gestartet) und nur, wenn
+ * Nutzer es aktiviert hat, die Berechtigung erteilt ist und das Energieprofil es erlaubt.
+ */
+class WakeWordController(
+    private val context: Context,
+    private val settings: SettingsRepository,
+    private val power: PowerModeController,
+    scope: CoroutineScope,
+) {
+    private val source = AndroidSpeechSource(context)
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val mutex = Mutex()
+    private val paused = MutableStateFlow(false)
+    private val micGranted = MutableStateFlow(hasMicPermission())
+
+    val profile: StateFlow<WakeWordProfile> = settings.settings
+        .map { WakeWordProfile.decode(it.wakeWordProfile) }
+        .distinctUntilChanged()
+        .stateIn(scope, SharingStarted.Eagerly, WakeWordProfile())
+
+    private val _state = MutableStateFlow(WakeState.DISABLED)
+    val state: StateFlow<WakeState> = _state.asStateFlow()
+
+    private val _events = MutableSharedFlow<WakeEvent>(extraBufferCapacity = 1)
+    val events: SharedFlow<WakeEvent> = _events.asSharedFlow()
+
+    private val _lastHeard = MutableStateFlow<String?>(null)
+    val lastHeard: StateFlow<String?> = _lastHeard.asStateFlow()
+
+    fun hasMicPermission(): Boolean =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
+    fun refreshPermission() {
+        micGranted.value = hasMicPermission()
+    }
+
+    suspend fun run() {
+        refreshPermission()
+        try {
+            combine(
+                settings.settings.map { it.wakeWordEnabled }.distinctUntilChanged(),
+                micGranted,
+                power.profile.map { it.wakeWordAlwaysOn }.distinctUntilChanged(),
+                paused,
+            ) { enabled, mic, allowedByPower, isPaused -> Conditions(enabled, mic, allowedByPower, isPaused) }
+                .collectLatest { c ->
+                    when {
+                        c.paused -> _state.value = WakeState.CAPTURING
+                        !c.enabled -> _state.value = WakeState.DISABLED
+                        !c.mic -> _state.value = WakeState.NO_PERMISSION
+                        !source.isAvailable -> _state.value = WakeState.UNAVAILABLE
+                        !c.allowedByPower -> _state.value = WakeState.PAUSED_BY_POWER_MODE
+                        else -> {
+                            _state.value = WakeState.LISTENING
+                            listenLoop()
+                        }
+                    }
+                }
+        } finally {
+            mainHandler.post { source.destroy() } // Mikrofon-Dienst beim Verlassen freigeben
+        }
+    }
+
+    /**
+     * Nimmt EINE Äußerung auf (Push-to-Talk, Befehl nach dem Wake-Word, Kalibrierung).
+     * Pausiert dafür die Wake-Word-Schleife.
+     */
+    suspend fun captureUtterance(): CaptureResult {
+        if (!hasMicPermission()) return CaptureResult.NoPermission
+        if (!withContext(Dispatchers.Main) { source.isAvailable }) return CaptureResult.Unavailable
+        paused.value = true
+        try {
+            return mutex.withLock {
+                delay(150) // dem Recognizer nach einem Abbruch kurz Zeit geben
+                when (val r = listenOnce()) {
+                    is ListenResult.Heard -> CaptureResult.Heard(r.alternatives).also { _lastHeard.value = r.alternatives.firstOrNull() }
+                    is ListenResult.Failed -> CaptureResult.Error(r.code)
+                }
+            }
+        } finally {
+            paused.value = false
+        }
+    }
+
+    private suspend fun listenLoop() {
+        var backoff = 300L
+        while (currentCoroutineContext().isActive) {
+            val matcher = WakeWordMatcher(profile.value)
+            when (val r = mutex.withLock { listenOnce() }) {
+                is ListenResult.Heard -> {
+                    backoff = 300L
+                    _lastHeard.value = r.alternatives.firstOrNull()
+                    val decision = matcher.evaluate(r.alternatives)
+                    if (decision.detected) {
+                        val command = r.alternatives.firstNotNullOfOrNull { matcher.remainderAfterWakeWord(it) }
+                        _events.tryEmit(WakeEvent(decision, command))
+                    }
+                }
+                is ListenResult.Failed -> backoff = when (r.code) {
+                    SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> 300L
+                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> {
+                        micGranted.value = false
+                        return
+                    }
+                    SpeechRecognizer.ERROR_RECOGNIZER_BUSY, SpeechRecognizer.ERROR_CLIENT -> 1_500L
+                    else -> (backoff * 2).coerceAtMost(30_000L) // z. B. Netzwerkfehler: exponentiell zurückhalten
+                }
+            }
+            delay(backoff)
+        }
+    }
+
+    private sealed interface ListenResult {
+        data class Heard(val alternatives: List<String>) : ListenResult
+        data class Failed(val code: Int) : ListenResult
+    }
+
+    private suspend fun listenOnce(): ListenResult = withContext(Dispatchers.Main) {
+        suspendCancellableCoroutine { cont ->
+            val finished = AtomicBoolean(false)
+            fun finish(result: ListenResult) {
+                if (finished.compareAndSet(false, true)) cont.resume(result)
+            }
+            val token = source.listen(object : AndroidSpeechSource.Callback {
+                override fun onResults(alternatives: List<String>) =
+                    finish(if (alternatives.isEmpty()) ListenResult.Failed(SpeechRecognizer.ERROR_NO_MATCH) else ListenResult.Heard(alternatives))
+
+                override fun onError(code: Int) = finish(ListenResult.Failed(code))
+            })
+            cont.invokeOnCancellation { mainHandler.post { source.cancel(token) } }
+        }
+    }
+
+    private data class Conditions(val enabled: Boolean, val mic: Boolean, val allowedByPower: Boolean, val paused: Boolean)
+}

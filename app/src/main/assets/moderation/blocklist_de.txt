@@ -1,0 +1,18 @@
+# Aether Home – erweiterbare Sperrliste (wird zusätzlich zu DefaultBlocklist geladen)
+#
+# Format:   kategorie:begriff
+#   begriff        exaktes Wort
+#   begriff*       Wortanfang
+#   *begriff*      Teilwort (auch in zusammengesetzten Wörtern)
+#   zwei wörter    Phrase
+#   allow:wort     Ausnahme gegen Fehlalarme
+# Kategorien: insult, hate, threat, harassment, spam, allow
+#
+# PLATZHALTER: Hier eine kuratierte, regelmäßig gepflegte Liste einspielen
+# (z. B. aus öffentlich verfügbaren Hate-Speech-Lexika). Groß-/Kleinschreibung,
+# Umlaute und Leetspeak werden automatisch normalisiert.
+
+harassment:schick mir nacktbilder
+spam:gratis iphone
+spam:jetzt gewinnen
+allow:spastisch

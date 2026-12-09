@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Install-Zeit-Berechtigungen (werden automatisch erteilt) -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <!-- Laufzeit-Berechtigungen – werden kontextbezogen angefragt, siehe PermissionsSection.kt -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+
+    <!-- Querformat ist Pflicht; Mikrofon ist optional (App läuft auch ohne Sprachsteuerung). -->
+    <uses-feature android:name="android.hardware.screen.landscape" android:required="true" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <uses-feature android:name="android.hardware.location" android:required="false" />
+
+    <!-- Paket-Sichtbarkeit (Android 11+), damit Spracherkenner & TTS-Engines gefunden werden. -->
+    <queries>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
+
+    <application
+        android:name=".AetherApp"
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.AetherHome"
+        tools:targetApi="31">
+
+        <!--
+            LANDSCAPE-LOCK (Ebene 1 von 3):
+            - sensorLandscape: Querformat, beide Richtungen (180° drehen erlaubt), nie Hochformat.
+            - configChanges: keine Activity-Neuerstellung bei Größen-/Orientierungswechsel
+              (Compose reagiert selbst) -> keine Ruckler, kein Neuladen von Modellen.
+            - resizeableActivity=false: kein Split-Screen auf Phones (auf Tablets ab API 31 ggf. ignoriert,
+              dafür greift Ebene 3: LandscapeOnly-Composable).
+            Ebene 2: MainActivity setzt requestedOrientation zusätzlich zur Laufzeit.
+        -->
+        <activity
+            android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|density|uiMode"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:resizeableActivity="false"
+            android:screenOrientation="sensorLandscape"
+            android:windowSoftInputMode="adjustResize"
+            tools:ignore="DiscouragedApi,LockedOrientationActivity">
+
+            <!-- Nur relevant ab targetSdk 36 (Android 16, große Displays): temporäres Opt-out,
+                 damit die Orientierungs-Sperre weiter respektiert wird. Siehe README. -->
+            <property
+                android:name="android.window.PROPERTY_COMPAT_ALLOW_RESTRICTED_RESIZABILITY"
+                android:value="true" />
+
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
