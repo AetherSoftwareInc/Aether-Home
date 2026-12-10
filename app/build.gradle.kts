@@ -33,6 +33,14 @@ val sambaNovaDefaultKey: String = (System.getenv("SAMBANOVA_API_KEY")?.takeIf { 
         val f = rootProject.file("local.properties")
         if (f.exists()) f.inputStream().use { load(it) }
     }.getProperty("sambanova.key").orEmpty()).trim().filter { it.isLetterOrDigit() || it == '-' || it == '_' }
+/**
+ * Inhaltsfilter (Auto-Moderation) nur für lokale Testbuilds abschaltbar: `aether.moderation=false` in
+ * local.properties. Ohne Eintrag (z. B. auf dem Build-Server) bleibt er an; Release-Builds immer an.
+ */
+val moderationEnabledLocal: Boolean = Properties().apply {
+    val f = rootProject.file("local.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}.getProperty("aether.moderation")?.trim()?.equals("false", ignoreCase = true) != true
 val hasReleaseKey = keystoreProps.getProperty("storeFile")?.let { rootProject.file(it).exists() } == true
 
 /** versionCode kommt vom Build-Server (fortlaufend), lokal aus gradle.properties bzw. Standardwert. */
@@ -70,6 +78,7 @@ android {
         // Auto-Update-Quelle (GitHub Releases) und Konnektor-Store-Quellen (die erste erreichbare gewinnt).
         buildConfigField("String", "UPDATE_REPO", "\"AetherSoftwareInc/Aether-Home\"")
         buildConfigField("String", "SAMBANOVA_DEFAULT_KEY", "\"$sambaNovaDefaultKey\"")
+        buildConfigField("boolean", "MODERATION_ENABLED", "$moderationEnabledLocal")
         buildConfigField(
             "String[]", "STORE_INDEX_URLS",
             "new String[]{" +
@@ -102,6 +111,7 @@ android {
             signingConfig = if (hasReleaseKey) signingConfigs.getByName("aether") else null
             // Der SambaNova-Standard-Key ist nur für lokale Testbuilds gedacht: nie in eine Release-APK.
             buildConfigField("String", "SAMBANOVA_DEFAULT_KEY", "\"\"")
+            buildConfigField("boolean", "MODERATION_ENABLED", "true")
         }
     }
 

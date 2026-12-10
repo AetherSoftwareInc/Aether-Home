@@ -1,6 +1,7 @@
 package com.aether.home.moderation
 
 import android.content.Context
+import com.aether.home.BuildConfig
 import com.aether.home.core.moderation.ContentFilter
 import com.aether.home.core.moderation.DefaultBlocklist
 import com.aether.home.core.moderation.ModerationVerdict
@@ -25,10 +26,12 @@ class ModerationService(private val context: Context) {
     }
 
     /** Vor dem Senden an das KI-Modell. */
-    fun checkUserInput(text: String): ModerationVerdict = filter.checkInput(text)
+    fun checkUserInput(text: String): ModerationVerdict =
+        if (BuildConfig.MODERATION_ENABLED) filter.checkInput(text) else ModerationVerdict.Allowed
 
     /** Nach der Antwort des Modells, vor Anzeige & Sprachausgabe. */
-    fun checkAssistantOutput(text: String): ModerationVerdict = filter.checkOutput(text)
+    fun checkAssistantOutput(text: String): ModerationVerdict =
+        if (BuildConfig.MODERATION_ENABLED) filter.checkOutput(text) else ModerationVerdict.Allowed
 
     /**
      * PLATZHALTER: On-Device-Toxizitätsmodell anbinden, z. B. MediaPipe Text Classifier:
