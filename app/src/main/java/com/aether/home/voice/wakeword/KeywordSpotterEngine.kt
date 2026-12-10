@@ -137,6 +137,8 @@ class KeywordSpotterEngine(private val context: Context) {
 
         val chunk = ShortArray(SAMPLE_RATE / 10) // 100 ms
         val floats = FloatArray(chunk.size)
+        // Nur Testbuilds: die letzten 12 s, die der Spotter hört, als WAV ablegen (zum Auswerten am PC).
+        val debugTap = if (com.aether.home.BuildConfig.DEBUG) DebugTap(context, "$tag-$mode") else null
         var streamToRelease: com.k2fsa.sherpa.onnx.OnlineStream? = null
         try {
             val stream = kws.createStream("").also { streamToRelease = it }
@@ -147,6 +149,7 @@ class KeywordSpotterEngine(private val context: Context) {
                 if (n < 0) return@withContext false
                 if (n == 0) continue
                 for (i in 0 until n) floats[i] = chunk[i] / 32768f
+                debugTap?.add(chunk, n)
                 stream.acceptWaveform(if (n == floats.size) floats else floats.copyOf(n), SAMPLE_RATE)
                 while (kws.isReady(stream)) {
                     kws.decode(stream)
@@ -156,6 +159,7 @@ class KeywordSpotterEngine(private val context: Context) {
                         // Die Datei enthält alle wählbaren Wörter; nur das eingestellte löst aus.
                         if (keyword.equals(tag, ignoreCase = true)) {
                             Log.d(TAG, "Aktivierungswort erkannt: $tag; Wiedergabe=$mode")
+                            debugTap?.flush("hit")
                             return@withContext true
                         }
                     }
@@ -163,6 +167,7 @@ class KeywordSpotterEngine(private val context: Context) {
             }
             false
         } finally {
+            debugTap?.flush("last")
             runCatching { record.stop() }
             suppression?.release()
             echo?.release()
@@ -209,5 +214,46 @@ class KeywordSpotterEngine(private val context: Context) {
             AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET,
             AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_USB_HEADSET,
         )
+    }
+}
+
+/**
+ * Testbuild-Hilfe: Ringpuffer der letzten 12 s Mikrofon-Audio, so wie der Spotter es bekommt
+ * (nach Echo-/Rauschfilter). Schreibt files/kws_debug/last.wav alle 5 s und hit_*.wav bei Treffern.
+ * Bleibt auf dem Gerät; abholen mit adb run-as. In Release-Builds nie aktiv.
+ */
+private class DebugTap(context: Context, private val label: String) {
+    private val dir = java.io.File(context.filesDir, "kws_debug").apply { mkdirs() }
+    private val ring = ShortArray(KeywordSpotterEngine.SAMPLE_RATE * 12)
+    private var pos = 0
+    private var filled = 0
+    private var sinceFlush = 0
+
+    fun add(chunk: ShortArray, n: Int) {
+        for (i in 0 until n) { ring[pos] = chunk[i]; pos = (pos + 1) % ring.size }
+        filled = minOf(ring.size, filled + n)
+        sinceFlush += n
+        if (sinceFlush >= KeywordSpotterEngine.SAMPLE_RATE * 5) flush("last")
+    }
+
+    fun flush(kind: String) {
+        sinceFlush = 0
+        if (filled == 0) return
+        val name = if (kind == "hit") "hit_${System.currentTimeMillis()}_$label.wav" else "last_$label.wav"
+        runCatching {
+            val data = java.nio.ByteBuffer.allocate(filled * 2).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            val start = (pos - filled + ring.size) % ring.size
+            for (i in 0 until filled) data.putShort(ring[(start + i) % ring.size])
+            java.io.File(dir, name).outputStream().use { out ->
+                val h = java.nio.ByteBuffer.allocate(44).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                h.put("RIFF".toByteArray()); h.putInt(36 + filled * 2); h.put("WAVEfmt ".toByteArray())
+                h.putInt(16); h.putShort(1); h.putShort(1); h.putInt(KeywordSpotterEngine.SAMPLE_RATE)
+                h.putInt(KeywordSpotterEngine.SAMPLE_RATE * 2); h.putShort(2); h.putShort(16)
+                h.put("data".toByteArray()); h.putInt(filled * 2)
+                out.write(h.array()); out.write(data.array())
+            }
+            // höchstens 10 Treffer-Dateien behalten
+            dir.listFiles { f -> f.name.startsWith("hit_") }?.sortedBy { it.name }?.dropLast(10)?.forEach { it.delete() }
+        }
     }
 }
