@@ -8,6 +8,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" /> <!-- Wake-Word im Hintergrund -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" /> <!-- Internetradio -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />      <!-- Wecker neu planen, Autostart -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.VIBRATE" />
@@ -167,6 +168,27 @@
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
             </intent-filter>
         </receiver>
+
+        <!-- Internetradio (Media3): Sperrbildschirm-Steuerung, Medientasten, Audio-Fokus. -->
+        <service
+            android:name=".media.RadioService"
+            android:exported="true"
+            android:foregroundServiceType="mediaPlayback">
+            <intent-filter>
+                <action android:name="androidx.media3.session.MediaSessionService" />
+            </intent-filter>
+        </service>
+
+        <!-- „Läuft gerade“: nur für die Mediensitzungen anderer Apps (liest keine Benachrichtigungen). -->
+        <service
+            android:name=".media.MediaListenerService"
+            android:exported="true"
+            android:label="Aether – Läuft gerade"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
 
         <!-- Anwesenheitserkennung: läuft nur, wenn im App-Starter-Konnektor eingeschaltet. -->
         <service

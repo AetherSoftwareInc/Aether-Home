@@ -112,6 +112,7 @@ class MainActivity : ComponentActivity() {
         container.presence.onUserActivity()
         container.wakeWord.refreshPermission()
         container.voicePacks.refreshStates()
+        container.nowPlaying.refresh()
         container.idle.onUserActivity()
     }
 

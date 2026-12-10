@@ -15,6 +15,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Hearing
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.WarningAmber
@@ -59,6 +60,7 @@ internal fun DashboardSection() {
     val isDefaultHome = remember(refresh) { c.kiosk.isDefaultHome() }
     val exact = remember(refresh) { c.household.scheduler.canScheduleExact() }
     val notifications = remember(refresh) { HouseholdNotifications.canPost(context) }
+    val mediaAccess = remember(refresh) { c.nowPlaying.hasAccess().also { if (it) c.nowPlaying.refresh() } }
     val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { refresh++ }
     val micLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { c.wakeWord.refreshPermission(); refresh++ }
 
@@ -150,6 +152,18 @@ internal fun DashboardSection() {
             OutlinedButton(onClick = {
                 runCatching { context.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             }) { Text("Freigabe öffnen") }
+        }
+    }
+
+    AetherCard(title = "Läuft gerade", icon = Icons.Rounded.MusicNote) {
+        NoteRow(
+            if (mediaAccess) "Aether zeigt und steuert Musik aus anderen Apps (Spotify, YouTube Music, Podcasts …)."
+            else "Ohne Freigabe zeigt die Karte nur Aethers eigenes Radio. Mit „Benachrichtigungszugriff“ sieht Aether, was in anderen Apps läuft – Benachrichtigungsinhalte werden dabei nicht gelesen.",
+            Icons.Rounded.MusicNote,
+            if (mediaAccess) AetherColors.Ok else AetherColors.TextDim,
+        )
+        OutlinedButton(onClick = { runCatching { context.startActivity(c.nowPlaying.accessSettingsIntent()) } }) {
+            Text(if (mediaAccess) "Freigabe verwalten" else "Zugriff erlauben")
         }
     }
 }

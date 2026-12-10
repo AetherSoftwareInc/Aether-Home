@@ -31,6 +31,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import com.aether.home.core.ai.ConversationEnd
+import com.aether.home.core.media.RadioCommand
+import com.aether.home.core.media.RadioParser
 import com.aether.home.core.ai.FollowUpResolver
 
 enum class AssistantStatus { IDLE, LISTENING, THINKING, SPEAKING }
@@ -83,6 +85,7 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
     private var lastReply = ""
     @Volatile private var inConversation = false
     private var conversationTurns = 0
+    private var awaitingRadio = false
 
     init {
         viewModelScope.launch {
@@ -93,6 +96,8 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
                 if (command != null) submit(command, fromVoice = true) else startVoiceInput()
             }
         }
+        // Radio leiser, solange Aether zuhört, nachdenkt oder spricht.
+        viewModelScope.launch { _status.collect { st -> c.radio.duck(st != AssistantStatus.IDLE) } }
         viewModelScope.launch {
             c.voice.speaking.collect { speaking ->
                 if (speaking) _status.value = AssistantStatus.SPEAKING
@@ -174,12 +179,17 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
         lastUserResolved = resolved
 
         if (handleAwaiting(clean)) return false
+        if (awaitingRadio) {
+            awaitingRadio = false
+            if (cancelWords.none { clean.equals(it, ignoreCase = true) }) { handleRadio(RadioCommand.Play(clean)); return false }
+        }
         if (fromVoice && inConversation && _pending.value == null && ConversationEnd.isEnd(clean)) {
             inConversation = false
             reply(if (clean.lowercase().contains("danke")) "Gern geschehen!" else "Okay.")
             return true
         }
         c.householdAssistant.handle(resolved)?.let { r -> replyHousehold(r); return false }
+        RadioParser.parse(resolved)?.let { cmd -> handleRadio(cmd); return false }
         if (cancelWords.any { clean.equals(it, ignoreCase = true) } && _pending.value != null) {
             cancelPending(); return false
         }
@@ -252,6 +262,42 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
         lastReply = finalText
         if (_status.value == AssistantStatus.THINKING) _status.value = if (c.voice.speaking.value) AssistantStatus.SPEAKING else AssistantStatus.IDLE
         return true
+    }
+
+    private suspend fun handleRadio(cmd: RadioCommand) {
+        when (cmd) {
+            is RadioCommand.Play -> {
+                val q = cmd.query
+                if (q == null) {
+                    if (c.radio.resume()) reply("Radio läuft: ${c.radio.ui.value.station?.name ?: ""}".trimEnd(' ', ':'))
+                    else { awaitingRadio = true; reply("Welchen Sender möchtest du hören?") }
+                    return
+                }
+                if (!c.connectivity.currentlyOnline()) { reply("Fürs Radio brauche ich eine Internetverbindung."); return }
+                val station = c.radio.playByName(q)
+                if (station == null) reply("Ich habe keinen Sender „$q“ gefunden. In der Radio-Ansicht kannst du suchen.")
+                else reply("Hier ist ${station.name}.")
+            }
+            RadioCommand.Stop -> { c.radio.stop(); reply("Radio ist aus.") }
+            RadioCommand.WhatsPlaying -> {
+                val r = c.radio.ui.value
+                val other = c.nowPlaying.state.value
+                reply(
+                    when {
+                        r.playing && r.streamTitle != null -> "Auf ${r.station?.name}: ${r.streamTitle}."
+                        r.playing -> "Gerade läuft ${r.station?.name}. Der Sender verrät leider keinen Titel."
+                        other != null && other.playing -> "${other.title}${other.artist?.let { " von $it" } ?: ""} – in ${other.app}."
+                        !c.nowPlaying.hasAccess() -> "Gerade läuft kein Radio. Für Musik aus anderen Apps braucht Aether den Zugriff „Läuft gerade“ (Einstellungen → Dashboard-Modus)."
+                        else -> "Gerade läuft nichts."
+                    },
+                )
+            }
+            RadioCommand.Favorite -> {
+                val st = c.radio.ui.value.station
+                if (st == null) reply("Es läuft gerade kein Sender.")
+                else reply(if (c.radio.toggleFavorite(st)) "${st.name} ist jetzt ein Favorit." else "${st.name} ist kein Favorit mehr.")
+            }
+        }
     }
 
     private fun setMessageText(id: Long, text: String) =

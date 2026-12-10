@@ -95,6 +95,10 @@ class AppContainer(app: Application) {
     val llm = com.aether.home.ai.LocalLlm(app, appScope)
     val ai = com.aether.home.ai.AiAssistant(models, llm, settings, connectors)
 
+    // ── Phase 3: Medien ──
+    val radio = com.aether.home.media.RadioRepository(app, http, connectivity, appScope)
+    val nowPlaying = com.aether.home.media.NowPlayingRepository(app)
+
     /** Zuletzt bekannter Detailgrad (für synchrone Abfragen). */
     @Volatile var detailLevel = com.aether.home.core.settings.DetailLevel.BALANCED
         private set

@@ -92,7 +92,7 @@ private val WD: DateTimeFormatter = DateTimeFormatter.ofPattern("EE", Locale.GER
  *  └─────────────────────────────────────────────┴────────────────────────────────────┘
  */
 @Composable
-fun CommandCenterScreen(onOpenSettings: () -> Unit, onOpenLegal: () -> Unit, onOpenStore: (String?) -> Unit, onOpenHousehold: () -> Unit) {
+fun CommandCenterScreen(onOpenSettings: () -> Unit, onOpenLegal: () -> Unit, onOpenStore: (String?) -> Unit, onOpenHousehold: () -> Unit, onOpenRadio: () -> Unit) {
     val c = LocalAppContainer.current
     val vm: AssistantViewModel = viewModel(factory = AssistantViewModel.factory(c))
     val online by c.connectivity.isOnline.collectAsStateWithLifecycle()
@@ -106,14 +106,14 @@ fun CommandCenterScreen(onOpenSettings: () -> Unit, onOpenLegal: () -> Unit, onO
         ) {
             AssistantPanel(vm, Modifier.weight(1.3f).fillMaxHeight(), onOpenConnector = onOpenStore)
             Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
-                WeatherTile(Modifier.weight(1f).fillMaxWidth())
-                Row(Modifier.weight(1.05f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
+                WeatherTile(Modifier.weight(0.9f).fillMaxWidth())
+                Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
                     HouseholdTile(Modifier.weight(1.1f).fillMaxHeight(), onOpen = onOpenHousehold)
                     NewsTile(Modifier.weight(1f).fillMaxHeight())
                 }
-                Row(Modifier.weight(0.55f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
+                Row(Modifier.weight(0.75f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
+                    NowPlayingTile(Modifier.weight(1.7f).fillMaxHeight(), onOpenRadio = onOpenRadio)
                     StoreTile(Modifier.weight(1f).fillMaxHeight()) { onOpenStore(null) }
-                    QuickTile(Modifier.weight(1f).fillMaxHeight(), Icons.Rounded.Wallpaper, "Bildschirmschoner", "20 Karten") { c.idle.showScreensaverNow() }
                 }
             }
         }

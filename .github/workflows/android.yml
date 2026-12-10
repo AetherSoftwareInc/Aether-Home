@@ -15,7 +15,7 @@ jobs:
       - name: Versionsnummer festlegen
         run: |
           echo "VERSION_CODE=$((100 + ${{ github.run_number }}))" >> "$GITHUB_ENV"
-          echo "VERSION_NAME=0.4.${{ github.run_number }}" >> "$GITHUB_ENV"
+          echo "VERSION_NAME=0.5.${{ github.run_number }}" >> "$GITHUB_ENV"
       # Das Repo nutzt SHA-256-Objekte; actions/checkout unterstuetzt das nicht,
       # ein normales git clone erkennt das Format automatisch.
       - name: Checkout (SHA-256-Repo)
@@ -37,7 +37,7 @@ jobs:
           path: ~/.android/debug.keystore
           key: aether-debug-keystore-v1
 
-      - name: Quellen prüfen (Stimmpakete, Bildmodell, KI-Modelle – nur Hinweis)
+      - name: Quellen prüfen (Stimmpakete, Bildmodell, KI-Modelle, Radio – nur Hinweis)
         continue-on-error: true
         run: |
           python3 - <<'EOF'
@@ -51,6 +51,14 @@ jobs:
                   print("OK ", r.status, u)
               except Exception as e:
                   print("::warning::Nicht erreichbar:", u, e)
+          for server in ["de1.api.radio-browser.info", "all.api.radio-browser.info"]:
+              u = f"https://{server}/json/stations/search?name=1live&limit=3&hidebroken=true&order=clickcount&reverse=true"
+              try:
+                  req = urllib.request.Request(u, headers={"User-Agent": "AetherHome/0.5"})
+                  data = json.load(urllib.request.urlopen(req, timeout=20))
+                  print("OK radio", server, [(d["name"], d["url_resolved"]) for d in data])
+              except Exception as e:
+                  print("::warning::Radio-Datenbank nicht erreichbar:", server, e)
           EOF
 
       - name: Tests & APKs bauen (Test-APK + unsignierte Release-APK)

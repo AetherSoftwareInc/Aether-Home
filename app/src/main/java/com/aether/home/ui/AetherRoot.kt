@@ -32,6 +32,7 @@ import com.aether.home.ui.onboarding.OnboardingScreen
 import com.aether.home.ui.screensaver.ScreensaverScreen
 import com.aether.home.system.UiEvent
 import com.aether.home.ui.home.HouseholdScreen
+import com.aether.home.ui.home.RadioScreen
 import com.aether.home.ui.home.MiniDashboard
 import com.aether.home.ui.home.RingingOverlay
 import com.aether.home.ui.home.SleepOverlay
@@ -42,8 +43,8 @@ import com.aether.home.ui.theme.AetherColors
 import com.aether.home.ui.theme.AetherTheme
 import kotlinx.coroutines.launch
 
-private enum class Screen { HOME, SETTINGS, STORE, HOUSEHOLD }
-private enum class Route { LEGAL, HOME, SETTINGS, STORE, HOUSEHOLD }
+private enum class Screen { HOME, SETTINGS, STORE, HOUSEHOLD, RADIO }
+private enum class Route { LEGAL, HOME, SETTINGS, STORE, HOUSEHOLD, RADIO }
 
 /**
  * Wurzel der UI. Bewusst ohne Navigation-Library: drei Routen + Overlay reichen,
@@ -99,6 +100,7 @@ fun AetherRoot(container: AppContainer) {
                             screen == Screen.SETTINGS -> Route.SETTINGS
                             screen == Screen.STORE -> Route.STORE
                             screen == Screen.HOUSEHOLD -> Route.HOUSEHOLD
+                            screen == Screen.RADIO -> Route.RADIO
                             else -> Route.HOME
                         }
                         AnimatedContent(
@@ -120,8 +122,10 @@ fun AetherRoot(container: AppContainer) {
                                     onOpenLegal = { legalOpen = true },
                                     onOpenStore = { id -> storeTarget = id; screen = Screen.STORE },
                                     onOpenHousehold = { screen = Screen.HOUSEHOLD },
+                                    onOpenRadio = { screen = Screen.RADIO },
                                 )
                                 Route.HOUSEHOLD -> HouseholdScreen(onBack = { screen = Screen.HOME })
+                                Route.RADIO -> RadioScreen(onBack = { screen = Screen.HOME })
                                 Route.SETTINGS -> SettingsScreen(
                                     onBack = { screen = Screen.HOME },
                                     onOpenLegal = { legalOpen = true },

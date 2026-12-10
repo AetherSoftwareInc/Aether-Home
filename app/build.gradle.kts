@@ -322,6 +322,10 @@ dependencies {
     // Lokale KI: MediaPipe LLM Inference (Modelle werden erst bei Bedarf heruntergeladen, laufen komplett auf dem Gerät).
     implementation(libs.mediapipe.tasks.genai)
 
+    // Internetradio & „Läuft gerade“: Media3 (Wiedergabe, Sperrbildschirm-Steuerung, Medientasten).
+    implementation(libs.androidx.media3.exoplayer)
+    implementation(libs.androidx.media3.session)
+
     debugImplementation(libs.androidx.compose.ui.tooling)
     testImplementation(libs.junit)
 }
