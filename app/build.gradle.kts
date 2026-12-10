@@ -101,7 +101,14 @@ android {
     // Build-Server: vorinstalliertes NDK verwenden (spart den Download).
     (System.getenv("ANDROID_NDK_LATEST_HOME") ?: System.getenv("ANDROID_NDK_HOME"))
         ?.takeIf { File(it).isDirectory }
-        ?.let { ndkPath = it }
+        ?.let { dir ->
+            ndkPath = dir
+            // ndkVersion muss zur Version des vorinstallierten NDK passen.
+            File(dir, "source.properties").takeIf { it.isFile }?.readLines()
+                ?.firstOrNull { it.startsWith("Pkg.Revision") }
+                ?.substringAfter("=")?.trim()
+                ?.let { ndkVersion = it }
+        }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
