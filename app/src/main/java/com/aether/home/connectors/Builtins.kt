@@ -310,7 +310,8 @@ class Builtins(
         return try {
             val r = v.analyze(
                 bmp,
-                com.aether.home.core.vision.VisionRequest(mode, source),
+                // Die ganze Frage mitgeben („Was halte ich in meiner Hand?“, „Warum ist das rot?“).
+                com.aether.home.core.vision.VisionRequest(mode, source, call.arg("_input")),
                 brief = call.detail == DetailLevel.BRIEF,
                 allowCloud = call.arg("setting.vision_cloud") != "false",
             )

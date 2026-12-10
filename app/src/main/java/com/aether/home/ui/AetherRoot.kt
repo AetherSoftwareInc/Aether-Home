@@ -125,6 +125,7 @@ fun AetherRoot(container: AppContainer) {
                                     UiEvent.OPEN_CAMERA -> screen = Screen.CAMERA
                                     UiEvent.OPEN_GALLERY -> screen = Screen.GALLERY
                                     UiEvent.OPEN_LYRICS -> screen = Screen.LYRICS
+                                    UiEvent.OPEN_DROP -> screen = Screen.DROP
                                 }
                             }
                         }
@@ -163,7 +164,10 @@ fun AetherRoot(container: AppContainer) {
                                     )
                                     Route.DROP -> {
                                         androidx.activity.compose.BackHandler { screen = Screen.HOME }
-                                        MobileFastDropScreen(
+                                        val installedSkills by container.connectors.installed.collectAsStateWithLifecycle()
+                                        val v2 = androidx.compose.runtime.remember(installedSkills, s.deviceMode) { container.dropV2Active() }
+                                        if (v2) com.aether.home.ui.home.FastDropV2Screen(onBack = if (mobile) null else ({ screen = Screen.HOME }))
+                                        else MobileFastDropScreen(
                                             onOpenDevices = { screen = if (mobile) Screen.HOME else Screen.SETTINGS },
                                             onBack = if (mobile) null else ({ screen = Screen.HOME }),
                                         )

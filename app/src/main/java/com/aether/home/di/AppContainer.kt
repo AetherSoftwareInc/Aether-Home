@@ -131,6 +131,10 @@ class AppContainer(app: Application) {
         app, household, nowPlaying, alarmSettings, sleepTimer, { link.ui.value.name },
         kotlinx.coroutines.flow.MutableSharedFlow(extraBufferCapacity = 4),
     ).also { rc -> link.remoteHandler = { r, from -> rc.handle(r, from) } }
+
+    /** Fast Drop v2: Handy immer; stationäres Dashboard nur mit installiertem Skill „Fast Drop v2“. */
+    fun dropV2Active(): Boolean =
+        currentDeviceMode != com.aether.home.core.ai.DeviceMode.STATIONARY || connectors.get(FASTDROP2_ID)?.state?.enabled == true
     val tools = com.aether.home.connectors.ToolsBuiltins(app, http, cloud, radio, connectivity, privateSpotify) { guestMode }
 
     // ── 0.9: Mini-Memory, Fokus-Modus, NFC, Gastprofil ──
@@ -162,7 +166,8 @@ class AppContainer(app: Application) {
         builtins.vision = vision
         builtins.imageGen = imageGen
         builtins.tools = tools
-        builtins.home = com.aether.home.connectors.HomeBuiltins(bridge, sleepTimer) {
+        link.dropV2Active = { dropV2Active() }
+        builtins.home = com.aether.home.connectors.HomeBuiltins(bridge, sleepTimer, link) {
             val (text, card) = proactive.composeBriefing(); proactive.showCard(card); text
         }
         builtins.latestImage = {
@@ -249,3 +254,5 @@ class AppContainer(app: Application) {
             }
     }
 }
+
+const val FASTDROP2_ID = "aether.fastdrop2"

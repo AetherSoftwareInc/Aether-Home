@@ -52,9 +52,12 @@ object VisionRequests {
             VisionMode.EXPLAIN -> "Erkläre verständlich, was auf dem Bild zu sehen ist und was es bedeutet bzw. wie es funktioniert. Bei Schildern, Anleitungen, Formularen oder Diagrammen: erkläre den Inhalt."
             VisionMode.ANALYZE -> "Analysiere das Bild: Inhalt, wichtige Details, erkennbarer Text und was daraus folgt."
         }
+        val personal = if (r.source == VisionSource.CAMERA) " Das Bild kommt von der Frontkamera und zeigt meist die Person, die fragt: „ich“, „mein“, „meine Hand“, „mein Kopf“ meinen diese Person im Bild." else ""
+        val askTask = if (r.question.isNotBlank() && r.mode != VisionMode.READ)
+            "Wenn der Nutzer etwas Bestimmtes fragt, beantworte genau diese Frage des Nutzers anhand des Bildes – direkt, konkret und ehrlich. Ist etwas nicht zu erkennen, sag das und was stattdessen zu sehen ist.$personal" else null
         val q = r.question.takeIf { it.isNotBlank() && r.mode != VisionMode.READ }?.let { "\nFrage des Nutzers: „$it“" }.orEmpty()
         val limit = if (r.mode == VisionMode.READ) "" else " $length"
-        return "Du bist Aether, ein Sprachassistent. Deine Antwort wird vorgelesen: Deutsch, keine Listen, kein Markdown, keine Emojis.$limit\n$task$q"
+        return "Du bist Aether, ein Sprachassistent. Deine Antwort wird vorgelesen: Deutsch, keine Listen, kein Markdown, keine Emojis.$limit\n$task${askTask?.let { " $it" }.orEmpty()}$q"
     }
 }
 

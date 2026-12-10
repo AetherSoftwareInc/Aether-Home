@@ -35,6 +35,10 @@ object LinkProtocol {
     const val PATH_REMOTE = "/v1/remote"
     /** Ohne Code: „Wer bist du?“ (nur Name und Art des Geräts). */
     const val PATH_HELLO = "/v1/hello"
+    /** Fast Drop v2: ein Element (Text oder Datei) mit ID – idempotent, Antwort enthält die Prüfsumme als Empfangsbestätigung. */
+    const val PATH_V2_ITEM = "/v2/item"
+    /** Merkmal in [LinkPing.features]: Gerät spricht Fast Drop v2. */
+    const val FEATURE_DROP2 = "drop2"
     /** Ohne Code: Kopplungs-Anfrage – muss am Zielgerät per Tippen bestätigt werden, dann kommt der Code zurück. */
     const val PATH_PAIR = "/v1/pair"
 
@@ -96,7 +100,7 @@ object LinkProtocol {
 }
 
 @Serializable
-data class LinkPing(val name: String, val mode: String = "", val version: Int = LinkProtocol.VERSION, val settingsAllowed: Boolean = false)
+data class LinkPing(val name: String, val mode: String = "", val version: Int = LinkProtocol.VERSION, val settingsAllowed: Boolean = false, val features: List<String> = emptyList())
 
 @Serializable
 data class LinkedDeviceSettings(val wakeWord: String, val sensitivity: Int, val mic: String, val speakReplies: Boolean)

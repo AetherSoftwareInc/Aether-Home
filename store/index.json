@@ -87,10 +87,10 @@
     {
       "id": "aether.camera",
       "name": "Kamera: Was siehst du?",
-      "version": "1.2.1",
-      "versionCode": 4,
+      "version": "1.3.0",
+      "versionCode": 5,
       "category": "media",
-      "description": "Aether schaut durch die Kamera oder auf ein Bild: „Was siehst du?“, „Lies das vor“, „Erklär mir das“, „Analysiere das Bild“. Online beschreibt die Cloud-KI (Groq, Grok oder Gemini) das Bild ausführlich; ohne Internet oder im Lokal-Modus erkennen leichte ML-Kit-Bausteine Text, Gegenstände und QR-Codes direkt auf dem Gerät.",
+      "description": "Aether schaut durch die Kamera oder auf ein Bild: „Was siehst du?“, „Lies das vor“, „Erklär mir das“, „Analysiere das Bild“. Online beschreibt die Cloud-KI (Groq, Grok oder Gemini) das Bild ausführlich; ohne Internet oder im Lokal-Modus erkennen leichte ML-Kit-Bausteine Text, Gegenstände und QR-Codes direkt auf dem Gerät. Neu: Stell freie Fragen zum Bild, z. B. „Was halte ich in meiner Hand?“, „Was hab ich auf dem Kopf?“ oder „Warum ist das in meiner Hand rot?“.",
       "icon": "photo_camera",
       "tags": [
         "kamera",
@@ -109,14 +109,19 @@
         "qr-code",
         "barcode",
         "cloud-ki",
-        "vision"
+        "vision",
+        "frage",
+        "hand",
+        "kopf",
+        "farbe"
       ],
       "manifest": "connectors/camera/manifest.json",
-      "sha256": "ef0a8ffa2f2790920f04ad36d0a943195f488703165b89f16c8e8e607df0cce8",
-      "minAppVersionCode": 0,
+      "sha256": "f034731de47f70d588d1131e6026488c9cb4b7f5d855a44ac96b1eec107946c2",
+      "minAppVersionCode": 133,
       "actions": [
         "Was siehst du?",
         "Was ist das?",
+        "Frage zum Bild",
         "Text vorlesen",
         "Erklär mir das",
         "Bild analysieren",
@@ -150,6 +155,31 @@
       "actions": [
         "E-Mail schreiben",
         "Fotos per E-Mail senden"
+      ]
+    },
+    {
+      "id": "aether.fastdrop2",
+      "name": "Fast Drop v2",
+      "version": "2.0.0",
+      "versionCode": 1,
+      "category": "communication",
+      "description": "Das neue Fast Drop fürs Dashboard: neues Menü, Verbinden per Tippen, Empfangsbestätigung, automatisches Wiederholen bei Abbruch und mehrere Bilder/Dateien auf einmal. Ersetzt auf diesem Gerät das alte Fast Drop – Geräte mit dem alten Fast Drop bleiben erreichbar. Alles bleibt im Heimnetz.",
+      "icon": "send",
+      "tags": [
+        "fast drop",
+        "senden",
+        "dateien",
+        "handy",
+        "teilen",
+        "übertragen",
+        "kommunikation"
+      ],
+      "manifest": "connectors/fastdrop2/manifest.json",
+      "sha256": "fdae98c38faa891ed46d365c314ceaf2291562816e96f74a86c282ba4b56452a",
+      "minAppVersionCode": 133,
+      "actions": [
+        "Fast Drop öffnen",
+        "Text ans Handy schicken"
       ]
     },
     {

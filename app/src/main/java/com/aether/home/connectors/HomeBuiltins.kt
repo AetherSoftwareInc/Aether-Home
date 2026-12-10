@@ -9,10 +9,11 @@ import com.aether.home.system.UiEvent
 class HomeBuiltins(
     private val bridge: ActivityBridge,
     private val sleepTimer: SleepTimer,
+    private val link: com.aether.home.sync.LocalLink,
     private val briefing: suspend () -> String,
 ) {
     companion object {
-        val SUPPORTED = setOf("screen.camera", "screen.gallery", "screen.lyrics", "sleep.start", "sleep.cancel", "briefing.now")
+        val SUPPORTED = setOf("screen.camera", "screen.gallery", "screen.lyrics", "sleep.start", "sleep.cancel", "briefing.now", "fastdrop.open", "fastdrop.send")
     }
 
     suspend fun run(name: String, call: ActionCall): ActionResult? = when (name) {
@@ -28,6 +29,12 @@ class HomeBuiltins(
         }
         "sleep.cancel" -> ActionResult.Done(if (sleepTimer.cancel()) "Einschlaf-Timer ist aus." else "Es läuft kein Einschlaf-Timer.")
         "briefing.now" -> ActionResult.Done(briefing())
+        "fastdrop.open" -> { bridge.emit(UiEvent.OPEN_DROP); ActionResult.Done("Fast Drop ist offen.") }
+        "fastdrop.send" -> {
+            val text = call.arg("text").trim()
+            if (text.isBlank()) ActionResult.Failed("Was soll ich schicken?")
+            else { link.sendItems(null, listOf(com.aether.home.sync.Outgoing.Text(text))); bridge.emit(UiEvent.OPEN_DROP); ActionResult.Done("Schicke ich rüber.") }
+        }
         else -> null
     }
 }

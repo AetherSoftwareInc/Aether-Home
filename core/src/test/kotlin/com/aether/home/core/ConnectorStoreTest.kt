@@ -32,8 +32,8 @@ class ConnectorStoreTest {
 
     @Test fun exactlyTheTenStartConnectorsInTheRightCategories() {
         val byCategory = manifests.groupBy({ it.categoryEnum }, { it.id })
-        assertEquals(22, manifests.size)
-        assertEquals(setOf("aether.whatsapp", "aether.messenger"), byCategory[ConnectorCategory.COMMUNICATION]?.toSet())
+        assertEquals(23, manifests.size)
+        assertEquals(setOf("aether.whatsapp", "aether.messenger", "aether.fastdrop2"), byCategory[ConnectorCategory.COMMUNICATION]?.toSet())
         assertEquals(setOf("aether.weather", "aether.email", "aether.calendar", "aether.lists", "aether.transit", "aether.translate", "aether.briefing"), byCategory[ConnectorCategory.ORGANIZATION]?.toSet())
         assertEquals(setOf("aether.music", "aether.images", "aether.camera", "aether.imagegen", "aether.spotify", "aether.lyrics", "aether.gallery", "aether.sleep"), byCategory[ConnectorCategory.MEDIA]?.toSet())
         assertEquals(setOf("aether.lights", "aether.heating"), byCategory[ConnectorCategory.SMART_HOME]?.toSet())

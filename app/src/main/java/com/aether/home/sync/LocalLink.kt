@@ -56,7 +56,18 @@ import java.util.UUID
 
 /** Ein anderes Aether-Gerät im Heimnetz. */
 /** [paired] = false: im WLAN gefunden, aber noch nicht verbunden (dann reicht ein Tipp auf „Verbinden“). */
-data class LinkPeer(val name: String, val host: String, val port: Int, val mode: String = "", val settingsAllowed: Boolean = false, val paired: Boolean = true)
+data class LinkPeer(val name: String, val host: String, val port: Int, val mode: String = "", val settingsAllowed: Boolean = false, val paired: Boolean = true, val drop2: Boolean = false)
+
+/** Etwas zum Senden (Fast Drop v2). */
+sealed interface Outgoing {
+    val label: String
+    data class Text(val text: String) : Outgoing { override val label get() = text.take(60) }
+    data class FileItem(val file: SharedFile) : Outgoing { override val label get() = file.name }
+}
+
+enum class TransferStatus { WAITING, SENDING, DONE, FAILED }
+
+data class Transfer(val id: String, val label: String, val peer: String, val progress: Float, val status: TransferStatus, val error: String? = null, val v2: Boolean = false)
 
 /** Ein Gerät möchte sich verbinden – am Dashboard bestätigen. */
 data class PairPrompt(val name: String, val pin: String)
@@ -116,6 +127,133 @@ class LocalLink(
     private val serviceSuffix = UUID.randomUUID().toString().take(8)
     private val known = context.getSharedPreferences("aether_link_peers", Context.MODE_PRIVATE)
     private var keepAlive: Job? = null
+
+    /** Fast Drop v2 aktiv? Handy: immer. Dashboard: nur mit installiertem Skill „Fast Drop v2“ (vom AppContainer gesetzt). */
+    @Volatile var dropV2Active: () -> Boolean = { true }
+    private val seenV2: MutableSet<String> = java.util.Collections.synchronizedSet(LinkedHashSet())
+    private fun features(): List<String> = if (dropV2Active()) listOf(LinkProtocol.FEATURE_DROP2) else emptyList()
+
+    private val _transfers = MutableStateFlow<List<Transfer>>(emptyList())
+    /** Laufende und letzte Übertragungen (für die Fast-Drop-v2-Ansicht). */
+    val transfers: StateFlow<List<Transfer>> = _transfers.asStateFlow()
+    private val outgoing = java.util.concurrent.ConcurrentHashMap<String, Pair<String?, Outgoing>>()
+
+    private fun setTransfer(t: Transfer) = _transfers.update { list -> (listOf(t) + list.filterNot { it.id == t.id }).take(30) }
+
+    /**
+     * Fast Drop v2: schickt mehrere Elemente nacheinander an [peerName] (null = bevorzugtes Gerät).
+     * Jedes Element wird bestätigt (Prüfsumme), bei Abbruch bis zu 3× wiederholt; Geräte ohne v2 bekommen es per v1.
+     */
+    fun sendItems(peerName: String?, items: List<Outgoing>) {
+        val ids = items.map { item ->
+            val id = UUID.randomUUID().toString()
+            outgoing[id] = peerName to item
+            setTransfer(Transfer(id, item.label, peerName ?: "…", 0f, TransferStatus.WAITING))
+            id
+        }
+        scope.launch(Dispatchers.IO) { ids.forEach { deliver(it) } }
+    }
+
+    fun retry(id: String) { if (outgoing.containsKey(id)) scope.launch(Dispatchers.IO) { deliver(id) } }
+
+    fun clearFinished() = _transfers.update { list -> list.filter { it.status == TransferStatus.SENDING || it.status == TransferStatus.WAITING } }
+
+    private suspend fun deliver(id: String) {
+        val (peerName, item) = outgoing[id] ?: return
+        var last = "nicht erreichbar"
+        for (attempt in 1..3) {
+            val peers = livePeers()
+            val peer = peers.firstOrNull { it.name == peerName } ?: if (peerName == null) (peers.firstOrNull { it.mode == "STATIONARY" } ?: peers.firstOrNull()) else null
+            if (peer == null) { last = if (peerName != null) "$peerName ist nicht erreichbar" else "kein Gerät gefunden"; kotlinx.coroutines.delay(1_500L * attempt); continue }
+            setTransfer(Transfer(id, item.label, peer.name, 0f, TransferStatus.SENDING, v2 = peer.drop2))
+            val ok = if (peer.drop2) sendV2(peer, id, item) else sendV1(peer, item)
+            if (ok == null) {
+                setTransfer(Transfer(id, item.label, peer.name, 1f, TransferStatus.DONE, v2 = peer.drop2))
+                outgoing.remove(id)
+                return
+            }
+            last = ok
+            if (ok.contains("Kopplungscode")) break
+            kotlinx.coroutines.delay(1_500L * attempt)
+        }
+        setTransfer(Transfer(id, item.label, peerName ?: "Gerät", 0f, TransferStatus.FAILED, error = last))
+    }
+
+    /** null = angekommen, sonst Fehlermeldung. */
+    private suspend fun sendV1(peer: LinkPeer, item: Outgoing): String? = when (item) {
+        is Outgoing.Text -> {
+            val body = LinkProtocol.json.encodeToString(DropPayload.serializer(), DropPayload(deviceName, item.text.take(LinkProtocol.MAX_TEXT))).toByteArray()
+            when (post(peer, LinkProtocol.PATH_DROP, emptyMap(), body, "application/json")?.first) { 200 -> null; 401 -> "Kopplungscode passt nicht"; else -> "Abbruch" }
+        }
+        is Outgoing.FileItem -> {
+            val tmp = cacheCopy(item.file) ?: return "Datei nicht lesbar"
+            try {
+                when (postFile(peer, LinkProtocol.PATH_FILE, mapOf("name" to item.file.name, "mime" to item.file.mime), tmp, item.file.mime)) { 200 -> null; 401 -> "Kopplungscode passt nicht"; 413 -> "zu groß"; else -> "Abbruch" }
+            } finally { tmp.delete() }
+        }
+    }
+
+    private suspend fun sendV2(peer: LinkPeer, id: String, item: Outgoing): String? = withContext(Dispatchers.IO) {
+        val tmp: File; val q: Map<String, String>; val mime: String
+        when (item) {
+            is Outgoing.Text -> {
+                tmp = File.createTempFile("v2", ".txt", context.cacheDir).apply { writeText(item.text.take(LinkProtocol.MAX_TEXT)) }
+                q = mapOf("id" to id, "kind" to "text"); mime = "text/plain"
+            }
+            is Outgoing.FileItem -> {
+                tmp = cacheCopy(item.file) ?: return@withContext "Datei nicht lesbar"
+                if (tmp.length() > LinkProtocol.MAX_FILE_BYTES) { tmp.delete(); return@withContext "zu groß (max. 25 MB)" }
+                q = mapOf("id" to id, "kind" to "file", "name" to item.file.name, "mime" to item.file.mime); mime = item.file.mime
+            }
+        }
+        try {
+            val sha = tmp.inputStream().use { i ->
+                val md = MessageDigest.getInstance("SHA-256"); val b = ByteArray(64 * 1024)
+                while (true) { val n = i.read(b); if (n < 0) break; md.update(b, 0, n) }
+                hex(md.digest())
+            }
+            val (u, signed) = url(peer, LinkProtocol.PATH_V2_ITEM, q)
+            runCatching {
+                val c = (URL(u).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"; connectTimeout = 4_000; readTimeout = 60_000; doOutput = true; useCaches = false
+                    instanceFollowRedirects = false
+                    setRequestProperty("Content-Type", mime)
+                    headers(signed, sha).forEach { (k, v) -> setRequestProperty(k, v) }
+                    setFixedLengthStreamingMode(tmp.length())
+                }
+                try {
+                    val total = tmp.length().coerceAtLeast(1)
+                    var sent = 0L; var lastShown = 0f
+                    c.outputStream.use { o ->
+                        tmp.inputStream().use { i ->
+                            val b = ByteArray(64 * 1024)
+                            while (true) {
+                                val n = i.read(b); if (n < 0) break
+                                o.write(b, 0, n); sent += n
+                                val p = sent.toFloat() / total
+                                if (p - lastShown > 0.04f) { lastShown = p; setTransfer(Transfer(id, item.label, peer.name, p, TransferStatus.SENDING, v2 = true)) }
+                            }
+                        }
+                    }
+                    val code = c.responseCode
+                    val text = (if (code < 400) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
+                    when {
+                        code == 200 && text.contains("\"sha\":\"$sha\"") -> null
+                        code == 200 -> "Prüfsumme passt nicht"
+                        code == 401 -> "Kopplungscode passt nicht"
+                        code == 404 -> "Gegenstelle ohne v2"
+                        else -> "Fehler $code"
+                    }
+                } finally { c.disconnect() }
+            }.getOrElse { "Verbindung abgebrochen" }
+        } finally { tmp.delete() }
+    }
+
+    private suspend fun cacheCopy(file: SharedFile): File? = withContext(Dispatchers.IO) {
+        val f = File.createTempFile("send", ".part", context.cacheDir)
+        val ok = runCatching { context.contentResolver.openInputStream(file.uri)?.use { i -> f.outputStream().use { o -> i.copyTo(o) } } != null }.getOrDefault(false)
+        if (!ok || f.length() == 0L) { f.delete(); null } else f
+    }
 
     private val _pairPrompt = MutableStateFlow<PairPrompt?>(null)
     /** Offene Kopplungs-Anfrage (Dialog „… möchte sich verbinden“). */
@@ -294,7 +432,7 @@ class LocalLink(
                 LinkProtocol.PATH_PING -> {
                     val current = settings.current()
                     val allowed = current.linkManage && current.deviceMode == DeviceMode.STATIONARY
-                    respond(out, 200, LinkProtocol.json.encodeToString(LinkPing.serializer(), LinkPing(deviceName, deviceMode, settingsAllowed = allowed)))
+                    respond(out, 200, LinkProtocol.json.encodeToString(LinkPing.serializer(), LinkPing(deviceName, deviceMode, settingsAllowed = allowed, features = features())))
                 }
                 LinkProtocol.PATH_DEVICE_SETTINGS -> {
                     val current = settings.current()
@@ -329,6 +467,28 @@ class LocalLink(
                     val a = LinkProtocol.json.decodeFromString(Announcement.serializer(), String(req.body ?: ByteArray(0)))
                     _events.tryEmit(LinkEvent.Announce(from, a.text.take(LinkProtocol.MAX_TEXT)))
                     respond(out, 200, "{\"ok\":true}")
+                }
+                LinkProtocol.PATH_V2_ITEM -> {
+                    if (!dropV2Active()) return respond(out, 404, "{\"error\":\"v2 aus\"}")
+                    val id = req.query["id"]?.filter { it.isLetterOrDigit() || it == '-' }?.take(40)?.ifBlank { null } ?: return respond(out, 400, "{\"error\":\"id\"}")
+                    // Schon da (Wiederholung nach Abbruch)? Dann nur bestätigen.
+                    if (!seenV2.add(id)) return respond(out, 200, """{"ok":true,"id":"$id","sha":"${req.bodySha}","duplicate":true}""")
+                    if (seenV2.size > 300) seenV2.remove(seenV2.first())
+                    val short = id.take(8)
+                    if (req.query["kind"] == "text") {
+                        val text = String(req.body ?: ByteArray(0), Charsets.UTF_8).take(LinkProtocol.MAX_TEXT)
+                        val item = DropItem(short, DropLogic.kindOf(text), from, text = text, receivedAt = System.currentTimeMillis())
+                        addToInbox(item); copyToClipboard(text); _events.tryEmit(LinkEvent.Dropped(item))
+                    } else {
+                        val tmp = req.bodyFile ?: return respond(out, 400, "{\"error\":\"leer\"}")
+                        val name = LinkProtocol.safeFileName(req.query["name"] ?: "datei")
+                        val target = File(dropDir, "${short}_$name")
+                        if (!tmp.renameTo(target)) { tmp.copyTo(target, overwrite = true); tmp.delete() }
+                        val mime = req.query["mime"]?.takeIf { it.matches(Regex("^[\\w.+-]+/[\\w.+-]+$")) } ?: FileRequests.mimeForName(name)
+                        val item = DropItem(short, DropKind.FILE, from, fileName = target.name, mime = mime, size = target.length(), receivedAt = System.currentTimeMillis())
+                        addToInbox(item); _events.tryEmit(LinkEvent.Dropped(item))
+                    }
+                    respond(out, 200, """{"ok":true,"id":"$id","sha":"${req.bodySha}"}""")
                 }
                 LinkProtocol.PATH_DROP -> {
                     val d = LinkProtocol.json.decodeFromString(DropPayload.serializer(), String(req.body ?: ByteArray(0)))
@@ -398,13 +558,13 @@ class LocalLink(
         }
         val len = headers["content-length"]?.toLongOrNull() ?: 0L
         val limit = when (path) {
-            LinkProtocol.PATH_FILE -> LinkProtocol.MAX_FILE_BYTES
+            LinkProtocol.PATH_FILE, LinkProtocol.PATH_V2_ITEM -> LinkProtocol.MAX_FILE_BYTES
             LinkProtocol.PATH_AUDIO -> LinkProtocol.MAX_AUDIO_BYTES
             else -> 16_384L
         }
         if (len < 0 || len > limit) throw SizeException()
         val md = MessageDigest.getInstance("SHA-256")
-        return if (path == LinkProtocol.PATH_FILE || path == LinkProtocol.PATH_AUDIO) {
+        return if (path == LinkProtocol.PATH_FILE || path == LinkProtocol.PATH_AUDIO || (path == LinkProtocol.PATH_V2_ITEM && query["kind"] != "text")) {
             // Große Inhalte direkt auf den Datenträger (App-Cache) – nie komplett in den RAM.
             val tmp = File.createTempFile("drop", ".part", context.cacheDir)
             tmp.outputStream().use { o -> copyExact(input, o, len, md) }
@@ -575,7 +735,7 @@ class LocalLink(
         val r = post(p, LinkProtocol.PATH_PING, emptyMap(), ByteArray(0), "application/json") ?: return null
         if (r.first != 200) return null
         val info = runCatching { LinkProtocol.json.decodeFromString(LinkPing.serializer(), r.second) }.getOrNull() ?: return null
-        return p.copy(name = info.name, mode = info.mode, settingsAllowed = info.settingsAllowed)
+        return p.copy(name = info.name, mode = info.mode, settingsAllowed = info.settingsAllowed, drop2 = LinkProtocol.FEATURE_DROP2 in info.features)
     }
 
     // ─────────────────────────────── Client ───────────────────────────────

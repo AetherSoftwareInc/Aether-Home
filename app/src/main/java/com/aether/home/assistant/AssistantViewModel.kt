@@ -545,7 +545,7 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
         }
         val p = PendingAction(
             connector.id, action.id, connector.manifest.name, action.title, action.icon ?: connector.manifest.icon, action.risk,
-            match.params, describe(action.title, match.params),
+            match.params + ("_input" to text), describe(action.title, match.params),
         )
         when (ActionPolicy.decide(c.settings.current().automationLevel, action.risk)) {
             ActionDecision.EXECUTE -> run(p)
