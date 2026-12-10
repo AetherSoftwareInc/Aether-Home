@@ -21,7 +21,9 @@ import java.net.URLEncoder
  */
 object Templates {
 
-    private val placeholder = Regex("\\{([a-zA-Z0-9_.]+)(\\?)?((?:\\|[a-z]+)*)}")
+    // Die schließende Klammer MUSS escaped sein: Androids ICU-Regex wirft sonst beim
+    // Klassen-Init eine PatternSyntaxException (JVM-Tests merken das nicht).
+    private val placeholder = Regex("\\{([a-zA-Z0-9_.]+)(\\?)?((?:\\|[a-z]+)*)\\}")
 
     data class Rendered(val text: String, val missing: List<String>)
 

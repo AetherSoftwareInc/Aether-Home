@@ -220,7 +220,7 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
         }
     }
 
-    private fun cleanExample(u: String) = u.replace(Regex("[\\[\\]()]"), "").replace(Regex("\\|[^ ]*"), "").replace(Regex("\\{(\\w+)}"), "…")
+    private fun cleanExample(u: String) = u.replace(Regex("[\\[\\]()]"), "").replace(Regex("\\|[^ ]*"), "").replace(Regex("\\{(\\w+)\\}"), "…")
 
     fun submit(text: String, fromVoice: Boolean = false) {
         val clean = text.trim().take(MAX_INPUT)

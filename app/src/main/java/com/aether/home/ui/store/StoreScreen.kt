@@ -464,7 +464,7 @@ private fun ActionRow(c: InstalledConnector, a: ConnectorAction, onTry: () -> Un
 internal fun exampleOf(utterance: String): String = utterance
     .replace(Regex("\\[([^\\]|]*)[^\\]]*]"), "$1")
     .replace(Regex("\\(([^)|]*)[^)]*\\)"), "$1")
-    .replace(Regex("\\{(\\w+)\\??}")) { m ->
+    .replace(Regex("\\{(\\w+)\\??\\}")) { m ->
         when (m.groupValues[1]) {
             "contact", "to" -> "Anna"; "text" -> "bin gleich da"; "room" -> "Wohnzimmer"; "query" -> "Katze"; "temperature" -> "21"
             "brightness" -> "50"; "app" -> "YouTube"; "place" -> "München"; "when" -> "morgen"; else -> "…"
