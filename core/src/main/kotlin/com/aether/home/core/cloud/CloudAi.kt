@@ -153,11 +153,12 @@ enum class CloudProvider(
 ) {
     GROQ(
         "groq", "Groq", "https://api.groq.com/openai/v1", "api.groq.com",
-        "llama-3.3-70b-versatile", "meta-llama/llama-4-scout-17b-16e-instruct",
-        listOf("llama-3.3-70b-versatile", "openai/gpt-oss-120b", "llama-3.1-8b-instant"),
-        listOf("meta-llama/llama-4-scout-17b-16e-instruct", "meta-llama/llama-4-maverick-17b-128e-instruct", "qwen/qwen3.6-27b"),
-        listOf("llama-3.3-70b", "gpt-oss-120b", "llama", "qwen"),
-        listOf("llama-4-scout", "llama-4-maverick", "vision", "qwen3.6"),
+        // Stand Dez. 2026: Groq bietet nur noch Qwen 3.8 (auch mit Bildern) und GPT-OSS als Chat-Modelle an.
+        "qwen/qwen3.8-27b", "qwen/qwen3.8-27b",
+        listOf("qwen/qwen3.8-27b", "openai/gpt-oss-120b", "openai/gpt-oss-20b"),
+        listOf("qwen/qwen3.8-27b", "qwen/qwen3.6-27b", "meta-llama/llama-4-scout-17b-16e-instruct"),
+        listOf("qwen3.8", "qwen", "gpt-oss-120b", "gpt-oss"),
+        listOf("qwen3.8", "qwen", "llama-4-scout", "vision"),
         "console.groq.com → API Keys",
     ),
     XAI(
