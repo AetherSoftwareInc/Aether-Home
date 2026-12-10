@@ -14,6 +14,12 @@ data class WakeWordProfile(
     val negatives: Set<String> = DEFAULT_NEGATIVES,
     val sensitivity: Float = 0.5f,
 ) {
+    /** Das Wort, das im Text-Transkript gesucht wird („Hey Aether“ -> „Aether“, das „Hey“ ist dort optional). */
+    val spokenWord: String get() = wakeWord.trim().substringAfterLast(' ')
+
+    /** Tag des Offline-Keyword-Spotters (siehe app/build.gradle.kts, kwsKeywords). */
+    val spotterTag: String get() = wakeWord.trim().uppercase().replace(' ', '_')
+
     /** Mindest-Ähnlichkeit: 0.90 (streng) … 0.70 (tolerant), Standard 0.80. */
     val threshold: Double get() = 0.9 - 0.2 * sensitivity.coerceIn(0f, 1f)
 
@@ -27,6 +33,9 @@ data class WakeWordProfile(
     }
 
     companion object {
+        /** Wählbare Aktivierungswörter – nur diese kennt der Offline-Keyword-Spotter. */
+        val CHOICES = listOf("Aether", "Hey Aether", "Jarvis", "Computer")
+
         /** Häufige, ähnlich klingende deutsche Wörter/Namen als Start-Gegenbeispiele. */
         val DEFAULT_NEGATIVES: Set<String> = listOf(
             "Harald", "Peter", "Wetter", "Esther", "Ethan", "Etwa", "Beta", "Meter", "Theater",

@@ -64,7 +64,7 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
 
     private var nextId = 1L
     private val _messages = MutableStateFlow(
-        listOf(ChatMessage(0, ChatMessage.Role.AETHER, "Hallo, ich bin Aether. Schreib mir oder sag „Aether“.")),
+        listOf(ChatMessage(0, ChatMessage.Role.AETHER, "Hallo, ich bin Aether. Schreib mir oder sprich mich mit deinem Aktivierungswort an.")),
     )
     val messages: StateFlow<List<ChatMessage>> = _messages.asStateFlow()
 

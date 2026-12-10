@@ -91,6 +91,7 @@ fun AssistantPanel(vm: AssistantViewModel, modifier: Modifier = Modifier, onOpen
     val pending by vm.pending.collectAsStateWithLifecycle()
     val permissionRequest by vm.permission.collectAsStateWithLifecycle()
     val wakeState by c.wakeWord.state.collectAsStateWithLifecycle()
+    val wakeProfile by c.wakeWord.profile.collectAsStateWithLifecycle()
     var input by rememberSaveable { mutableStateOf("") }
     val listState = rememberLazyListState()
 
@@ -127,7 +128,7 @@ fun AssistantPanel(vm: AssistantViewModel, modifier: Modifier = Modifier, onOpen
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text("Aether", style = MaterialTheme.typography.titleLarge)
-                    Text(statusText(status, wakeState), style = MaterialTheme.typography.bodySmall, color = AetherColors.TextDim)
+                    Text(statusText(status, wakeState, wakeProfile.wakeWord), style = MaterialTheme.typography.bodySmall, color = AetherColors.TextDim)
                 }
                 if (status == AssistantStatus.SPEAKING) {
                     IconButton(onClick = vm::stopSpeaking) { Icon(Icons.Rounded.Stop, contentDescription = "Sprachausgabe stoppen") }
@@ -183,11 +184,11 @@ fun AssistantPanel(vm: AssistantViewModel, modifier: Modifier = Modifier, onOpen
     }
 }
 
-private fun statusText(status: AssistantStatus, wake: WakeState): String = when (status) {
+private fun statusText(status: AssistantStatus, wake: WakeState, wakeWord: String): String = when (status) {
     AssistantStatus.LISTENING -> "Ich höre zu …"
     AssistantStatus.THINKING -> "Denke nach …"
     AssistantStatus.SPEAKING -> "Spreche …"
-    AssistantStatus.IDLE -> "Wake-Word: ${wake.label}"
+    AssistantStatus.IDLE -> "Wake-Word: ${wake.labelFor(wakeWord)}"
 }
 
 /** Pulsierender Status-Kreis. Liest den Animationswert erst in der Draw-Phase -> keine Recomposition pro Frame. */

@@ -45,6 +45,10 @@ enum class WakeState(val label: String) {
     LISTENING("Hört auf „Aether“"),
     LISTENING_OFFLINE("Hört auf „Aether“ (offline)"),
     CAPTURING("Hört zu …"),
+    ;
+
+    /** Label mit dem gewählten Aktivierungswort statt fest „Aether“. */
+    fun labelFor(wakeWord: String): String = label.replace("„Aether“", "„$wakeWord“")
 }
 
 sealed interface CaptureResult {
@@ -224,15 +228,16 @@ class WakeWordController(
     private suspend fun spotterLoop(sensitivity: Int) {
         var failures = 0
         while (currentCoroutineContext().isActive) {
-            val hit = spotter.awaitKeyword(sensitivity)
+            val hit = spotter.awaitKeyword(sensitivity) { tag -> tag.equals(profile.value.spotterTag, ignoreCase = true) }
             if (!hit) {
                 if (!spotter.isAvailable || ++failures >= 5) return
                 delay(2_000L * failures) // Mikrofon evtl. kurz von einer anderen App belegt
                 continue
             }
             failures = 0
-            _lastHeard.value = "Aether"
-            _events.tryEmit(WakeEvent(WakeWordDecision(true, 1.0, "aether", "Offline-Erkennung"), null))
+            val word = profile.value.wakeWord
+            _lastHeard.value = word
+            _events.tryEmit(WakeEvent(WakeWordDecision(true, 1.0, word.lowercase(), "Offline-Erkennung"), null))
             if (!isAppVisible()) onWakeInBackground()
             delay(1_500) // dem Assistenten Zeit geben, die Befehlsaufnahme zu starten
         }

@@ -20,7 +20,7 @@ data class WakeWordDecision(
  */
 class WakeWordMatcher(val profile: WakeWordProfile) {
 
-    private val target = PronunciationNormalizer.normalize(profile.wakeWord)
+    private val target = PronunciationNormalizer.normalize(profile.spokenWord)
     private val references: List<String> = (listOf(target) + profile.aliases).filter { it.isNotEmpty() }.distinct()
 
     fun evaluate(alternatives: List<String>): WakeWordDecision =

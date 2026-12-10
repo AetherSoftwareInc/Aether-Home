@@ -86,7 +86,7 @@ class KeywordSpotterEngine(private val context: Context) {
      * Gibt false zurück, wenn das Mikrofon nicht geöffnet werden konnte oder kein Modell verfügbar ist.
      */
     @SuppressLint("MissingPermission") // wird vom Aufrufer geprüft
-    suspend fun awaitKeyword(sensitivity: Int): Boolean = withContext(Dispatchers.Default) {
+    suspend fun awaitKeyword(sensitivity: Int, accept: (String) -> Boolean = { true }): Boolean = withContext(Dispatchers.Default) {
         val kws = obtain(sensitivity) ?: return@withContext false
         val minBuf = AudioRecord.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         if (minBuf <= 0) return@withContext false
@@ -115,7 +115,8 @@ class KeywordSpotterEngine(private val context: Context) {
                     val keyword = kws.getResult(stream).keyword
                     if (keyword.isNotBlank()) {
                         kws.reset(stream)
-                        return@withContext true
+                        // Die Datei enthält alle wählbaren Wörter; nur das eingestellte löst aus.
+                        if (accept(keyword)) return@withContext true
                     }
                 }
             }

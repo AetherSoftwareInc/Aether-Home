@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -70,7 +71,7 @@ internal fun AssistantSettingsSection() {
         if (granted) scope.launch { c.settings.setWakeWordEnabled(true) }
     }
 
-    SettingRow("Aktivierungswort „${profile.wakeWord}“", "Status: ${wakeState.label}") {
+    SettingRow("Aktivierungswort „${profile.wakeWord}“", "Status: ${wakeState.labelFor(profile.wakeWord)}") {
         Switch(
             checked = settings.wakeWordEnabled,
             onCheckedChange = { on ->
@@ -79,6 +80,21 @@ internal fun AssistantSettingsSection() {
             },
         )
     }
+
+    Text("Aktivierungswort", style = MaterialTheme.typography.titleMedium)
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        WakeWordProfile.CHOICES.forEach { word ->
+            FilterChip(
+                selected = profile.wakeWord == word,
+                onClick = {
+                    // Angelernte Aussprache gehört zum alten Wort – beim Wechsel zurücksetzen.
+                    if (profile.wakeWord != word) scope.launch { c.settings.setWakeWordProfile(WakeWordProfile(wakeWord = word, sensitivity = profile.sensitivity).encode()) }
+                },
+                label = { Text(word) },
+            )
+        }
+    }
+    Text("Kurze, klare Wörter wie „Jarvis“ oder „Computer“ werden zuverlässiger erkannt als „Aether“.", style = MaterialTheme.typography.bodySmall, color = AetherColors.TextDim)
 
     Text(
         "Empfindlichkeit: ${(sensitivity * 100).roundToInt()} % · Mindest-Ähnlichkeit ${(WakeWordProfile(sensitivity = sensitivity).threshold * 100).roundToInt()} %",
@@ -108,7 +124,7 @@ internal fun AssistantSettingsSection() {
             }
         }) { Text("Erkennung testen") }
         TextButton(onClick = {
-            scope.launch { c.settings.setWakeWordProfile(WakeWordProfile(sensitivity = profile.sensitivity).encode()) }
+            scope.launch { c.settings.setWakeWordProfile(WakeWordProfile(wakeWord = profile.wakeWord, sensitivity = profile.sensitivity).encode()) }
         }) { Text("Angelerntes zurücksetzen") }
     }
     testResult?.let { LogText(it) }

@@ -330,8 +330,13 @@ val prepareSherpaOnnx = tasks.register<PrepareSherpaOnnx>("prepareSherpaOnnx") {
     kwsModel.set("sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01")
     // Schreibweisen von „Aether“ als BPE-Token des englischen Modells (deutsch „Äther“ klingt wie ETHER/ETER).
     kwsKeywords.set(
-        listOf("▁A E THER", "▁E THER", "▁E A THER", "▁A I THER", "▁A Y THER", "▁E E THER", "▁A E TER", "▁E TER", "▁E A TER", "▁A Y TER")
-            .joinToString("/") { "$it @AETHER" },
+        run {
+            val aether = listOf("▁A E THER", "▁E THER", "▁E A THER", "▁A I THER", "▁A Y THER", "▁E E THER", "▁A E TER", "▁E TER", "▁E A TER", "▁A Y TER")
+            aether.map { "$it @AETHER" } +
+                aether.map { "▁HE Y $it @HEY_AETHER" } +
+                listOf("▁JA R V IS @JARVIS", "▁JA R VI S @JARVIS", "▁JA V IS @JARVIS") +
+                listOf("▁COMP U TER @COMPUTER", "▁COM P U TER @COMPUTER", "▁COMP U T ER @COMPUTER", "▁COMP Y U TER @COMPUTER")
+        }.joinToString("/"),
     )
     workDir.set(layout.buildDirectory.dir("sherpa-cache"))
     jniDir.set(layout.buildDirectory.dir("generated/sherpa/jniLibs"))
