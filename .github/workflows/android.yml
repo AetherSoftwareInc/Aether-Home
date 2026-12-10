@@ -54,6 +54,7 @@ jobs:
 
       - name: Tests & APKs bauen (Test-APK + unsignierte Release-APK)
         run: |
+          set -o pipefail
           ./gradlew :core:test :app:assembleDebug :app:assembleRelease \
             -Paether.versionCode=$VERSION_CODE -Paether.versionName=$VERSION_NAME \
             --no-daemon --stacktrace 2>&1 | tee build.log
