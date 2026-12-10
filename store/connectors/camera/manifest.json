@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "id": "aether.camera",
   "name": "Kamera: Was siehst du?",
-  "version": "1.1.0",
-  "versionCode": 2,
+  "version": "1.2.0",
+  "versionCode": 3,
   "category": "media",
   "icon": "photo_camera",
   "author": "Aether Home",
-  "description": "Aether schaut durch die Kamera oder auf ein Bild: „Was siehst du?“, „Lies das vor“, „Erklär mir das“, „Analysiere das Bild“. Online beschreibt die SambaNova-Vision-KI das Bild ausführlich; ohne Internet oder im Lokal-Modus erkennen leichte ML-Kit-Bausteine Text, Gegenstände und QR-Codes direkt auf dem Gerät.",
+  "description": "Aether schaut durch die Kamera oder auf ein Bild: „Was siehst du?“, „Lies das vor“, „Erklär mir das“, „Analysiere das Bild“. Online beschreibt die Cloud-KI (Groq, Grok oder Gemini) das Bild ausführlich; ohne Internet oder im Lokal-Modus erkennen leichte ML-Kit-Bausteine Text, Gegenstände und QR-Codes direkt auf dem Gerät.",
   "tags": [
     "kamera",
     "foto",
@@ -24,7 +24,7 @@
     "analysieren",
     "qr-code",
     "barcode",
-    "sambanova",
+    "cloud-ki",
     "vision"
   ],
   "permissions": [
@@ -33,7 +33,9 @@
   "network": {
     "allowedHosts": [
       "storage.googleapis.com",
-      "api.sambanova.ai"
+      "api.groq.com",
+      "api.x.ai",
+      "generativelanguage.googleapis.com"
     ]
   },
   "settings": [
@@ -68,10 +70,10 @@
     },
     {
       "key": "vision_cloud",
-      "label": "Cloud-Bildanalyse (SambaNova)",
+      "label": "Cloud-Bildanalyse (Cloud-KI)",
       "type": "boolean",
       "default": "true",
-      "description": "Online wird das Bild (max. 1024 px, JPEG) zur Analyse an SambaNova gesendet und nicht gespeichert. Aus = immer nur lokal mit ML Kit. Im Privatsphäre-/Lokal-Modus verlässt nie ein Bild das Gerät.",
+      "description": "Online wird das Bild (max. 1024 px, JPEG) zur Analyse an Cloud-KI gesendet und nicht gespeichert. Aus = immer nur lokal mit ML Kit. Im Privatsphäre-/Lokal-Modus verlässt nie ein Bild das Gerät.",
       "minLevel": 0
     }
   ],
@@ -231,7 +233,7 @@
     }
   ],
   "changelog": [
-    "1.1.0: SambaNova-Vision online (beschreiben, erklären, analysieren, vorlesen), Galerie-/Quick-Drop-/Bildschirm-Bilder, offline ML Kit mit Text, Objekten und QR-/Barcodes",
+    "1.1.0: Cloud-Vision online (beschreiben, erklären, analysieren, vorlesen), Galerie-/Quick-Drop-/Bildschirm-Bilder, offline ML Kit mit Text, Objekten und QR-/Barcodes",
     "1.0.0: Erste Version"
   ]
 }

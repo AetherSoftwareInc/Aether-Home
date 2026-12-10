@@ -25,7 +25,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.aether.home.core.cloud.SambaNova
+import com.aether.home.core.cloud.CloudApi
+import com.aether.home.core.cloud.CloudProvider
+import androidx.compose.material3.FilterChip
 import com.aether.home.ui.components.AetherCard
 import com.aether.home.ui.components.LocalAppContainer
 import com.aether.home.ui.components.NoteRow
@@ -34,7 +36,7 @@ import com.aether.home.ui.theme.AetherColors
 import com.aether.home.ui.theme.Spacing
 import kotlinx.coroutines.launch
 
-/** SambaNova-First: Cloud-KI hat Vorrang, lokale KI nur als Ausweichlösung. */
+/** Cloud-First (Groq / xAI Grok / Google Gemini): Cloud-KI hat Vorrang, lokale KI nur als Ausweichlösung. */
 @Composable
 internal fun CloudAiSection() {
     val c = LocalAppContainer.current
@@ -50,24 +52,35 @@ internal fun CloudAiSection() {
     var testing by remember { mutableStateOf(false) }
     LaunchedEffect(s.cloudAiEnabled, s.cloudApiKey, s.aiLocalOnly, s.privacyMode, online) { c.cloud.decide(localAvailable = s.aiModelId.isNotBlank()) }
 
-    AetherCard(title = "Cloud-KI (SambaNova)", icon = Icons.Rounded.Cloud) {
+    val p = s.cloudProvider
+    AetherCard(title = "Cloud-KI (${p.label})", icon = Icons.Rounded.Cloud) {
         Text(
-            "Solange Internet da ist, beantwortet SambaNova Fragen, steuert Konnektoren und analysiert Bilder – schnell und ohne RAM-Last auf dem Gerät. " +
+            "Solange Internet da ist, beantwortet die Cloud-KI Fragen, steuert Konnektoren und analysiert Bilder – schnell und ohne RAM-Last auf dem Gerät. " +
                 "Ohne Netz, bei Fehlern oder im Privatsphäre-/Lokal-Modus übernimmt automatisch die lokale KI. Timer, Wecker, Stopp und Musik laufen immer sofort lokal.",
             style = MaterialTheme.typography.bodyMedium, color = AetherColors.TextDim,
         )
         val d = ui.decision
         val routeText = when {
             d == null -> "Status wird ermittelt …"
-            d.cloud -> "Aktiv: SambaNova Cloud" + (ui.lastModel?.let { " ($it)" } ?: "")
+            d.cloud -> "Aktiv: ${p.label}" + (ui.lastModel?.let { " ($it)" } ?: "")
             d.route == com.aether.home.core.cloud.AiRoute.LOCAL -> "Aktiv: lokale KI – ${d.reason.text}"
             else -> "Keine KI verfügbar – ${d.reason.text}"
         }
         NoteRow(routeText, if (d?.cloud == true) Icons.Rounded.Cloud else Icons.Rounded.CloudOff, if (d?.cloud == true) AetherColors.Ok else AetherColors.TextDim)
         ui.lastError?.let { NoteRow("Letzter Fehler: $it", Icons.Rounded.WarningAmber, AetherColors.Warn) }
 
+        Text("Anbieter", style = MaterialTheme.typography.labelLarge)
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
+            CloudProvider.entries.forEach { cp ->
+                FilterChip(
+                    selected = cp == p,
+                    onClick = { scope.launch { c.settings.setCloudProvider(cp); testResult = null } },
+                    label = { Text(cp.label) },
+                )
+            }
+        }
         SwitchRow(
-            "SambaNova zuerst verwenden",
+            "Cloud-KI zuerst verwenden",
             s.cloudAiEnabled,
             { on -> scope.launch { c.settings.setCloudAiEnabled(on) } },
             subtitle = "Aus = Aether nutzt nur die lokale KI",
@@ -82,13 +95,13 @@ internal fun CloudAiSection() {
         )
         OutlinedTextField(
             key, { key = it.trim() },
-            label = { Text("SambaNova-API-Key") },
+            label = { Text("${p.label}-API-Key") },
             singleLine = true,
             visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
             supportingText = {
                 Text(
-                    if (key.isBlank()) "Kostenlos unter cloud.sambanova.ai → API Keys. Wird nur im App-Speicher abgelegt (kein Backup)."
-                    else if (!SambaNova.looksLikeKey(key)) "Das sieht nicht wie ein gültiger Key aus." else "Nur im App-Speicher – nie im Backup oder Quellcode.",
+                    if (key.isBlank()) "Key holen: ${p.keyUrl}. Wird nur im App-Speicher abgelegt (kein Backup)."
+                    else if (!CloudApi.looksLikeKey(key)) "Das sieht nicht wie ein gültiger Key aus." else "Nur im App-Speicher – nie im Backup oder Quellcode.",
                 )
             },
             modifier = Modifier.fillMaxWidth(),
@@ -105,7 +118,7 @@ internal fun CloudAiSection() {
                         testing = false
                     }
                 },
-                enabled = !testing && SambaNova.looksLikeKey(key) && online,
+                enabled = !testing && CloudApi.looksLikeKey(key) && online,
             ) { Text(if (testing) "Teste …" else "Verbindung testen") }
         }
         testResult?.let { NoteRow(it, Icons.Rounded.Info) }
@@ -115,14 +128,14 @@ internal fun CloudAiSection() {
                 model, { model = it },
                 label = { Text("Text-Modell") },
                 singleLine = true,
-                supportingText = { Text("Standard: ${SambaNova.DEFAULT_MODEL}. Wird es abgelehnt, probiert Aether automatisch Alternativen.") },
+                supportingText = { Text("Standard: ${p.defaultModel}. Wird es abgelehnt, probiert Aether automatisch Alternativen.") },
                 modifier = Modifier.fillMaxWidth(),
             )
             OutlinedTextField(
                 vision, { vision = it },
                 label = { Text("Vision-Modell (Bildanalyse)") },
                 singleLine = true,
-                supportingText = { Text("Standard: ${SambaNova.DEFAULT_VISION_MODEL}, z. B. auch Llama-4-Scout-17B-16E-Instruct.") },
+                supportingText = { Text("Standard: ${p.defaultVisionModel}.") },
                 modifier = Modifier.fillMaxWidth(),
             )
             if (model != s.cloudModel || vision != s.cloudVisionModel) {
@@ -130,7 +143,7 @@ internal fun CloudAiSection() {
             }
         }
         NoteRow(
-            "Bei Cloud-Anfragen gehen deine Frage, der Gesprächsverlauf und ggf. das Bild an SambaNova (USA). Kamerabilder werden vorher auf 1024 px verkleinert und nicht gespeichert.",
+            "Bei Cloud-Anfragen gehen deine Frage, der Gesprächsverlauf und ggf. das Bild an ${p.label} (USA). Kamerabilder werden vorher auf 1024 px verkleinert und nicht gespeichert.",
             Icons.Rounded.Info,
         )
     }

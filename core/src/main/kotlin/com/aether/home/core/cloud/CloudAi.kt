@@ -12,7 +12,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
 /*
- * SambaNova-First: Cloud-KI hat Vorrang, solange Internet da ist und kein Privatsphäre-/Lokal-Modus aktiv ist.
+ * Cloud-First: Cloud-KI (Groq, xAI Grok oder Google Gemini) hat Vorrang, solange Internet da ist und kein Privatsphäre-/Lokal-Modus aktiv ist.
  * Lokale Modelle (llama.cpp) und ML Kit sind nur Ausweichlösung. Alles hier ist reine Logik (testbar).
  */
 
@@ -20,9 +20,9 @@ enum class AiRoute { CLOUD, LOCAL, NONE }
 
 /** Warum diese Route gewählt wurde – für Statusanzeige und Hinweise. */
 enum class RouteReason(val text: String) {
-    CLOUD_OK("SambaNova Cloud"),
+    CLOUD_OK("Cloud-KI"),
     DISABLED("Cloud-KI ausgeschaltet"),
-    NO_KEY("Kein SambaNova-API-Key hinterlegt"),
+    NO_KEY("Kein API-Key für den gewählten Anbieter hinterlegt"),
     OFFLINE("Kein Internet"),
     PRIVACY("Privatsphäre-Modus"),
     LOCAL_ONLY("Lokal-Only-Modus"),
@@ -128,26 +128,78 @@ class CloudHealth(private val clock: () -> Long = System::currentTimeMillis) {
     fun reset() { failures = 0; blockedUntil = 0; authFailed = false; lastFailure = null }
 }
 
-/** Nachricht im OpenAI-kompatiblen Chat-Format (SambaNova). */
+/** Nachricht im OpenAI-kompatiblen Chat-Format. */
 data class CloudMessage(val role: String, val text: String, val imageDataUrl: String? = null)
 
-object SambaNova {
-    const val ENDPOINT = "https://api.sambanova.ai/v1/chat/completions"
-    const val HOST = "api.sambanova.ai"
-    const val DEFAULT_MODEL = "Meta-Llama-3.3-70B-Instruct"
-    const val DEFAULT_VISION_MODEL = "Llama-4-Maverick-17B-128E-Instruct"
+/**
+ * Cloud-Anbieter – alle drei sprechen das OpenAI-kompatible Chat-Format (Streaming, Bilder als Data-URL).
+ * Modell-IDs ändern sich bei den Anbietern öfter: Wird ein Modell abgelehnt, probiert Aether die Fallbacks
+ * und fragt notfalls die Modell-Liste des Anbieters ab ([discoveryHints]).
+ */
+enum class CloudProvider(
+    val id: String,
+    val label: String,
+    val baseUrl: String,
+    val host: String,
+    val defaultModel: String,
+    val defaultVisionModel: String,
+    val textFallbacks: List<String>,
+    val visionFallbacks: List<String>,
+    val textHints: List<String>,
+    val visionHints: List<String>,
+    val keyUrl: String,
+    /** Gemini denkt sonst lange nach (kostet Zeit und Tokens). */
+    val lowReasoning: Boolean = false,
+) {
+    GROQ(
+        "groq", "Groq", "https://api.groq.com/openai/v1", "api.groq.com",
+        "llama-3.3-70b-versatile", "meta-llama/llama-4-scout-17b-16e-instruct",
+        listOf("llama-3.3-70b-versatile", "openai/gpt-oss-120b", "llama-3.1-8b-instant"),
+        listOf("meta-llama/llama-4-scout-17b-16e-instruct", "meta-llama/llama-4-maverick-17b-128e-instruct", "qwen/qwen3.6-27b"),
+        listOf("llama-3.3-70b", "gpt-oss-120b", "llama", "qwen"),
+        listOf("llama-4-scout", "llama-4-maverick", "vision", "qwen3.6"),
+        "console.groq.com → API Keys",
+    ),
+    XAI(
+        "xai", "xAI Grok", "https://api.x.ai/v1", "api.x.ai",
+        "grok-4.7", "grok-4.7",
+        listOf("grok-4.7", "grok-4.6", "grok-4.5", "grok-4"),
+        listOf("grok-4.7", "grok-4.6", "grok-4.5", "grok-4"),
+        listOf("grok-4", "grok"),
+        listOf("grok-4", "vision", "grok"),
+        "console.x.ai → API Keys",
+    ),
+    GOOGLE(
+        "google", "Google Gemini", "https://generativelanguage.googleapis.com/v1beta/openai", "generativelanguage.googleapis.com",
+        "gemini-flash-latest", "gemini-flash-latest",
+        listOf("gemini-flash-latest", "gemini-2.5-flash", "gemini-flash-lite-latest"),
+        listOf("gemini-flash-latest", "gemini-2.5-flash", "gemini-flash-lite-latest"),
+        listOf("gemini-flash-latest", "flash"),
+        listOf("gemini-flash-latest", "flash"),
+        "aistudio.google.com → Get API key",
+        lowReasoning = true,
+    ),
+    ;
 
-    /** Wird ein Vision-Modell abgelehnt (404/400), probiert Aether diese der Reihe nach. */
-    val VISION_FALLBACKS = listOf("Llama-4-Maverick-17B-128E-Instruct", "Llama-4-Scout-17B-16E-Instruct", "Llama-3.2-90B-Vision-Instruct", "Llama-3.2-11B-Vision-Instruct")
-    val TEXT_FALLBACKS = listOf("Meta-Llama-3.3-70B-Instruct", "Meta-Llama-3.1-8B-Instruct", "DeepSeek-V3-0324")
+    val chatUrl: String get() = "$baseUrl/chat/completions"
+    val modelsUrl: String get() = "$baseUrl/models"
 
+    companion object {
+        val DEFAULT = GROQ
+        fun of(id: String?): CloudProvider = entries.firstOrNull { it.id == id } ?: DEFAULT
+        val HOSTS: List<String> get() = entries.map { it.host }
+    }
+}
+
+object CloudApi {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
     fun looksLikeKey(key: String): Boolean = key.trim().length in 20..200 && key.trim().none { it.isWhitespace() }
 
-    fun requestBody(model: String, messages: List<CloudMessage>, maxTokens: Int, temperature: Float, stream: Boolean = true): String =
+    fun requestBody(model: String, messages: List<CloudMessage>, maxTokens: Int, temperature: Float, stream: Boolean = true, lowReasoning: Boolean = false): String =
         buildJsonObject {
             put("model", model)
+            if (lowReasoning) put("reasoning_effort", "low")
             put("stream", stream)
             put("max_tokens", maxTokens)
             put("temperature", temperature.toDouble())
@@ -193,6 +245,21 @@ object SambaNova {
         val obj = json.parseToJsonElement(body).jsonObject
         obj["choices"]!!.jsonArray.first().jsonObject["message"]!!.jsonObject["content"]!!.jsonPrimitive.content
     }.getOrNull()
+
+    /** IDs aus der Modell-Liste (`GET /models`), „models/“-Präfix (Gemini) entfernt. */
+    fun parseModelIds(body: String): List<String> = runCatching {
+        val obj = json.parseToJsonElement(body).jsonObject
+        (obj["data"] ?: obj["models"])!!.jsonArray.mapNotNull { e ->
+            ((e as? JsonObject)?.let { it["id"] ?: it["name"] } as? JsonPrimitive)?.content?.removePrefix("models/")
+        }
+    }.getOrDefault(emptyList())
+
+    /** Bestes Modell aus der Liste nach Vorlieben-Reihenfolge (Teilstrings). */
+    fun pickModel(ids: List<String>, hints: List<String>, exclude: Collection<String> = emptyList()): String? {
+        val usable = ids.filter { it !in exclude && listOf("embed", "whisper", "tts", "guard", "image-gen", "imagen", "audio").none { bad -> it.contains(bad, ignoreCase = true) } }
+        for (h in hints) usable.firstOrNull { it.contains(h, ignoreCase = true) }?.let { return it }
+        return null
+    }
 
     /** Fehlermeldung aus einer JSON-Fehlerantwort. */
     fun errorMessage(body: String): String? = runCatching {

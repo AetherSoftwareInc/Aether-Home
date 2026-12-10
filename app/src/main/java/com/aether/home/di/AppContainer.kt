@@ -96,7 +96,7 @@ class AppContainer(app: Application) {
     // ── Phase 2: lokale KI ──
     val models = com.aether.home.ai.ModelManager(app, http, connectivity, appScope)
     val llm = com.aether.home.ai.LocalLlm(app, appScope)
-    /** SambaNova-First: Cloud-KI hat Vorrang; llama.cpp nur als Ausweichlösung. */
+    /** Cloud-First: Cloud-KI hat Vorrang; llama.cpp nur als Ausweichlösung. */
     val cloud = com.aether.home.ai.CloudLlm(settings, connectivity, appScope)
     val ai = com.aether.home.ai.AiAssistant(app, models, llm, settings, connectors, cloud)
 
@@ -117,7 +117,7 @@ class AppContainer(app: Application) {
         app, settings, presence, systemStatus, weather, household, connectors, { executor }, appScope,
     )
 
-    // ── 0.8: SambaNova Vision / ML Kit, Bildgenerator ──
+    // ── 0.8: Cloud-Vision / ML Kit, Bildgenerator ──
     val vision = com.aether.home.media.VisionService(app, cloud, fileShare)
     val imageGen = com.aether.home.connectors.ImageGenBuiltins(app, cloud, fileShare, connectivity)
     val tools = com.aether.home.connectors.ToolsBuiltins(app, http, cloud, radio, connectivity)

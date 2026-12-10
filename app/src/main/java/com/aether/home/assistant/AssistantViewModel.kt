@@ -372,7 +372,7 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
         if (answer.fallbackReason != lastFallbackNotice) {
             val reason = answer.fallbackReason
             if (reason != null) append(ChatMessage.Role.NOTICE, "Lokale KI: $reason")
-            else if (lastFallbackNotice != null && answer.cloud) append(ChatMessage.Role.NOTICE, "Wieder mit SambaNova verbunden.")
+            else if (lastFallbackNotice != null && answer.cloud) append(ChatMessage.Role.NOTICE, "Wieder mit Cloud-KI verbunden.")
             lastFallbackNotice = answer.fallbackReason
         }
 
@@ -398,7 +398,7 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
         return true
     }
 
-    /** Über das Teilen-Menü empfangenes Bild analysieren (SambaNova Vision, offline ML Kit). */
+    /** Über das Teilen-Menü empfangenes Bild analysieren (Cloud-Vision, offline ML Kit). */
     private suspend fun handleSharedImage(question: String) {
         c.idle.onUserActivity()
         val bmp = c.builtins.latestImage?.invoke() ?: return

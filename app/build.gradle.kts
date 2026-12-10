@@ -24,15 +24,21 @@ val keystoreProps = Properties().apply {
     if (f.exists()) f.inputStream().use { load(it) }
 }
 /**
- * Optionaler Standard-Key für die SambaNova-Cloud-KI – NIE im Quellcode: kommt aus der Umgebungsvariable
- * SAMBANOVA_API_KEY (z. B. GitHub-Secret) oder aus der lokalen, ignorierten Datei local.properties (sambanova.key).
- * Die App übernimmt ihn beim ersten Start einmalig in ihren privaten Speicher; ändern lässt er sich in den Einstellungen.
+ * Optionale Standard-Keys für die Cloud-KI (Groq / xAI Grok / Google Gemini) – NIE im Quellcode: kommen aus
+ * Umgebungsvariablen (GROQ_API_KEY, XAI_API_KEY, GOOGLE_API_KEY) oder aus der lokalen, ignorierten local.properties
+ * (groq.key, xai.key, google.key). Nur Testbuilds bekommen sie – Release-Builds setzen sie fest auf leer.
+ * Die App übernimmt sie beim Start in ihren privaten Speicher; ändern lassen sie sich in den Einstellungen.
  */
-val sambaNovaDefaultKey: String = (System.getenv("SAMBANOVA_API_KEY")?.takeIf { it.isNotBlank() }
-    ?: Properties().apply {
-        val f = rootProject.file("local.properties")
-        if (f.exists()) f.inputStream().use { load(it) }
-    }.getProperty("sambanova.key").orEmpty()).trim().filter { it.isLetterOrDigit() || it == '-' || it == '_' }
+val localProps = Properties().apply {
+    val f = rootProject.file("local.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+fun cloudKey(env: String, prop: String): String =
+    (System.getenv(env)?.takeIf { it.isNotBlank() } ?: localProps.getProperty(prop).orEmpty())
+        .trim().filter { it.isLetterOrDigit() || it == '-' || it == '_' }
+val groqDefaultKey = cloudKey("GROQ_API_KEY", "groq.key")
+val xaiDefaultKey = cloudKey("XAI_API_KEY", "xai.key")
+val googleDefaultKey = cloudKey("GOOGLE_API_KEY", "google.key")
 /**
  * Inhaltsfilter (Auto-Moderation) nur für lokale Testbuilds abschaltbar: `aether.moderation=false` in
  * local.properties. Ohne Eintrag (z. B. auf dem Build-Server) bleibt er an; Release-Builds immer an.
@@ -77,7 +83,9 @@ android {
 
         // Auto-Update-Quelle (GitHub Releases) und Konnektor-Store-Quellen (die erste erreichbare gewinnt).
         buildConfigField("String", "UPDATE_REPO", "\"AetherSoftwareInc/Aether-Home\"")
-        buildConfigField("String", "SAMBANOVA_DEFAULT_KEY", "\"$sambaNovaDefaultKey\"")
+        buildConfigField("String", "GROQ_DEFAULT_KEY", "\"$groqDefaultKey\"")
+        buildConfigField("String", "XAI_DEFAULT_KEY", "\"$xaiDefaultKey\"")
+        buildConfigField("String", "GOOGLE_DEFAULT_KEY", "\"$googleDefaultKey\"")
         buildConfigField("boolean", "MODERATION_ENABLED", "$moderationEnabledLocal")
         buildConfigField(
             "String[]", "STORE_INDEX_URLS",
@@ -109,8 +117,10 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             // Ohne eigenen Schlüssel bewusst UNSIGNIERT (kein zufälliger Debug-Schlüssel in Release-Builds).
             signingConfig = if (hasReleaseKey) signingConfigs.getByName("aether") else null
-            // Der SambaNova-Standard-Key ist nur für lokale Testbuilds gedacht: nie in eine Release-APK.
-            buildConfigField("String", "SAMBANOVA_DEFAULT_KEY", "\"\"")
+            // Die Cloud-Standard-Keys sind nur für lokale Testbuilds gedacht: nie in eine Release-APK.
+            buildConfigField("String", "GROQ_DEFAULT_KEY", "\"\"")
+            buildConfigField("String", "XAI_DEFAULT_KEY", "\"\"")
+            buildConfigField("String", "GOOGLE_DEFAULT_KEY", "\"\"")
             buildConfigField("boolean", "MODERATION_ENABLED", "true")
         }
     }

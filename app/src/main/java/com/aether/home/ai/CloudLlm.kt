@@ -9,7 +9,8 @@ import com.aether.home.core.cloud.CloudHealth
 import com.aether.home.core.cloud.CloudMessage
 import com.aether.home.core.cloud.RouteDecision
 import com.aether.home.core.cloud.RouteInput
-import com.aether.home.core.cloud.SambaNova
+import com.aether.home.core.cloud.CloudApi
+import com.aether.home.core.cloud.CloudProvider
 import com.aether.home.data.AppSettings
 import com.aether.home.data.SettingsRepository
 import com.aether.home.data.network.ConnectivityMonitor
@@ -45,7 +46,7 @@ data class CloudUi(
 )
 
 /**
- * SambaNova Cloud (OpenAI-kompatibel) mit Token-Streaming.
+ * Cloud-KI (Groq, xAI Grok oder Google Gemini – alle OpenAI-kompatibel) mit Token-Streaming.
  *  - Kein SDK, kein OkHttp: eine HttpURLConnection, Zeilen werden direkt gelesen (kaum RAM).
  *  - Fehler/Rate-Limit pausieren die Cloud kurz ([CloudHealth]); sobald wieder Netz da ist, geht es zurück zur Cloud.
  *  - Lehnt der Server ein Modell ab, probiert Aether die nächsten aus der Fallback-Liste und merkt sich das funktionierende.
@@ -67,12 +68,20 @@ class CloudLlm(
 
     /** true, solange Cloud laut Einstellungen und Netz bevorzugt wird (für das Entladen des lokalen Modells). */
     val preferred: Flow<Boolean> = combine(settings.settings, connectivity.isOnline) { s, online ->
-        s.cloudAiEnabled && SambaNova.looksLikeKey(s.cloudApiKey) && !s.privacyMode && !s.aiLocalOnly && online
+        s.cloudAiEnabled && CloudApi.looksLikeKey(s.cloudApiKey) && !s.privacyMode && !s.aiLocalOnly && online
     }.distinctUntilChanged()
 
     fun start() {
-        scope.launch { settings.seedCloudKey(BuildConfig.SAMBANOVA_DEFAULT_KEY) }
-        // Netz zurück → Pause aufheben, sofort wieder SambaNova.
+        scope.launch {
+            settings.seedCloudKeys(
+                mapOf(
+                    CloudProvider.GROQ to BuildConfig.GROQ_DEFAULT_KEY,
+                    CloudProvider.XAI to BuildConfig.XAI_DEFAULT_KEY,
+                    CloudProvider.GOOGLE to BuildConfig.GOOGLE_DEFAULT_KEY,
+                ),
+            )
+        }
+        // Netz zurück → Pause aufheben, sofort wieder Cloud.
         scope.launch {
             var wasOnline = connectivity.currentlyOnline()
             connectivity.isOnline.collect { online ->
@@ -82,7 +91,7 @@ class CloudLlm(
         }
         // Neuer Key / neues Modell → Fehlerzustand zurücksetzen.
         scope.launch {
-            settings.settings.map { Triple(it.cloudApiKey, it.cloudModel, it.cloudVisionModel) }.distinctUntilChanged().collect {
+            settings.settings.map { listOf(it.cloudProvider.id, it.cloudApiKey, it.cloudModel, it.cloudVisionModel) }.distinctUntilChanged().collect {
                 health.reset(); workingText = null; workingVision = null
                 _ui.value = _ui.value.copy(lastError = null)
             }
@@ -95,7 +104,7 @@ class CloudLlm(
         val d = AiRouter.decide(
             RouteInput(
                 cloudEnabled = st.cloudAiEnabled,
-                hasKey = SambaNova.looksLikeKey(st.cloudApiKey),
+                hasKey = CloudApi.looksLikeKey(st.cloudApiKey),
                 online = connectivity.currentlyOnline(),
                 privacy = st.privacyMode,
                 localOnly = st.aiLocalOnly,
@@ -124,16 +133,19 @@ class CloudLlm(
     ): String {
         val s = settings.current()
         val key = s.cloudApiKey.trim()
-        if (!SambaNova.looksLikeKey(key)) throw CloudException(CloudFailure.AUTH, "Kein API-Key")
+        if (!CloudApi.looksLikeKey(key)) throw CloudException(CloudFailure.AUTH, "Kein API-Key")
+        val p = s.cloudProvider
         val preferredModel = if (vision) workingVision ?: s.cloudVisionModel else workingText ?: s.cloudModel
-        val candidates = (listOf(preferredModel) + if (vision) SambaNova.VISION_FALLBACKS else SambaNova.TEXT_FALLBACKS).distinct()
+        val candidates = (listOf(preferredModel) + if (vision) p.visionFallbacks else p.textFallbacks).distinct().take(3).toMutableList()
         var last: CloudException? = null
         _ui.value = _ui.value.copy(active = true)
         try {
-            for ((i, model) in candidates.withIndex()) {
-                if (i >= 3) break
+            var discovered = false
+            var i = 0
+            while (i < candidates.size) {
+                val model = candidates[i++]
                 try {
-                    val text = streamOnce(key, model, messages, maxTokens, temperature, firstTokenTimeoutMs, onPiece)
+                    val text = streamOnce(p, key, model, messages, maxTokens, temperature, firstTokenTimeoutMs, onPiece)
                     health.onSuccess()
                     if (vision) workingVision = model else workingText = model
                     _ui.value = _ui.value.copy(lastError = null, lastModel = model)
@@ -142,6 +154,11 @@ class CloudLlm(
                     last = e
                     if (e.failure != CloudFailure.MODEL) break
                     Log.w(TAG, "Modell $model abgelehnt – nächstes")
+                    // Alle bekannten Modelle abgelehnt → einmal die aktuelle Modell-Liste des Anbieters fragen.
+                    if (i >= candidates.size && !discovered) {
+                        discovered = true
+                        discoverModel(p, key, vision, exclude = candidates)?.let { candidates += it }
+                    }
                 }
             }
             val e = last ?: CloudException(CloudFailure.BAD_RESPONSE, "Keine Antwort")
@@ -164,7 +181,23 @@ class CloudLlm(
 
     @Volatile private var retryAfter: Int? = null
 
+    /** Fragt `GET /models` und wählt ein passendes Modell (für den Fall, dass die eingebauten IDs veraltet sind). */
+    private suspend fun discoverModel(p: CloudProvider, key: String, vision: Boolean, exclude: Collection<String>): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            val conn = (URL(p.modelsUrl).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 6_000; readTimeout = 8_000; instanceFollowRedirects = false
+                setRequestProperty("Authorization", "Bearer $key")
+            }
+            try {
+                if (conn.responseCode !in 200..299) return@runCatching null
+                val ids = CloudApi.parseModelIds(conn.inputStream.bufferedReader().use { it.readText().take(200_000) })
+                CloudApi.pickModel(ids, if (vision) p.visionHints else p.textHints, exclude)
+            } finally { conn.disconnect() }
+        }.getOrNull()?.also { Log.i(TAG, "Modell per Liste gefunden: $it") }
+    }
+
     private suspend fun streamOnce(
+        p: CloudProvider,
         key: String,
         model: String,
         messages: List<CloudMessage>,
@@ -178,7 +211,7 @@ class CloudLlm(
         val out = StringBuilder()
         var conn: HttpURLConnection? = null
         try {
-            conn = (URL(SambaNova.ENDPOINT).openConnection() as HttpURLConnection).apply {
+            conn = (URL(p.chatUrl).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = 6_000
                 readTimeout = firstTokenTimeoutMs
@@ -191,13 +224,13 @@ class CloudLlm(
                 setRequestProperty("User-Agent", "AetherHome/${BuildConfig.VERSION_NAME} (Android)")
             }
             connection = conn
-            val body = SambaNova.requestBody(model, messages, maxTokens, temperature, stream = true)
+            val body = CloudApi.requestBody(model, messages, maxTokens, temperature, stream = true, lowReasoning = p.lowReasoning)
             conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
             val code = conn.responseCode
             if (code !in 200..299) {
                 val err = conn.errorStream?.bufferedReader()?.use { it.readText().take(4_000) }.orEmpty()
                 retryAfter = conn.getHeaderField("Retry-After")?.trim()?.toIntOrNull()
-                val msg = SambaNova.errorMessage(err) ?: "HTTP $code"
+                val msg = CloudApi.errorMessage(err) ?: "HTTP $code"
                 // 400 nur dann als „Modell“ werten, wenn es wirklich ums Modell geht.
                 val failure = CloudErrors.classify(code).let { f ->
                     if (code == 400 && !msg.contains("model", ignoreCase = true)) CloudFailure.BAD_RESPONSE else f
@@ -210,10 +243,10 @@ class CloudLlm(
                     ensureActive()
                     if (cancelled) break
                     val line = reader.readLine() ?: break
-                    when (val c = SambaNova.parseSseLine(line)) {
-                        is SambaNova.Chunk.Text -> { out.append(c.text); onPiece(c.text) }
-                        SambaNova.Chunk.Done -> break
-                        is SambaNova.Chunk.Error -> if (out.isEmpty()) throw CloudException(CloudFailure.SERVER, c.message) else break
+                    when (val c = CloudApi.parseSseLine(line)) {
+                        is CloudApi.Chunk.Text -> { out.append(c.text); onPiece(c.text) }
+                        CloudApi.Chunk.Done -> break
+                        is CloudApi.Chunk.Error -> if (out.isEmpty()) throw CloudException(CloudFailure.SERVER, c.message) else break
                         null -> Unit
                     }
                 }
@@ -249,8 +282,8 @@ class CloudLlm(
     /** „Verbindung testen“ in den Einstellungen. */
     suspend fun test(): String = try {
         val t = StringBuilder()
-        stream(listOf(CloudMessage("user", "Antworte nur mit: OK")), maxTokens = 8, temperature = 0f) { t.append(it) }
-        "Verbunden mit ${_ui.value.lastModel ?: "SambaNova"} – Antwort: ${t.toString().trim().take(40)}"
+        stream(listOf(CloudMessage("user", "Antworte nur mit: OK")), maxTokens = 64, temperature = 0f) { t.append(it) }
+        "Verbunden mit ${settings.current().cloudProvider.label} (${_ui.value.lastModel ?: "?"}) – Antwort: ${t.toString().trim().take(40)}"
     } catch (e: CloudException) {
         "Fehler: ${CloudErrors.describe(e.failure)} (${e.message})"
     }

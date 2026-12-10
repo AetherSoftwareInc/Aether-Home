@@ -3,7 +3,7 @@ package com.aether.home.core.vision
 import com.aether.home.core.connectors.StoreSearch
 
 /*
- * Bildanalyse: online über ein SambaNova-Vision-Modell, offline über leichte ML-Kit-Bausteine
+ * Bildanalyse: online über ein Cloud-Vision-Modell, offline über leichte ML-Kit-Bausteine
  * (Texterkennung, Bild-Labels, Barcode/QR) – nie ein schweres lokales Vision-LLM.
  */
 

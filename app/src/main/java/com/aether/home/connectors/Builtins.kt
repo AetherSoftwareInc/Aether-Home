@@ -45,7 +45,7 @@ class Builtins(
     /** Fähigkeiten seit 0.7 (Dateiversand, System, Listen, Monitor, ÖPNV, Quick-Drop) – vom AppContainer gesetzt. */
     @Volatile var extra: ExtraBuiltins? = null
 
-    /** Seit 0.8: Bildanalyse (SambaNova Vision / ML Kit) und Bildgenerator – vom AppContainer gesetzt. */
+    /** Seit 0.8: Bildanalyse (Cloud-Vision / ML Kit) und Bildgenerator – vom AppContainer gesetzt. */
     @Volatile var vision: com.aether.home.media.VisionService? = null
     @Volatile var imageGen: ImageGenBuiltins? = null
     @Volatile var tools: ToolsBuiltins? = null
@@ -285,7 +285,7 @@ class Builtins(
 
     /**
      * Bildanalyse: Kamera, „das Bild“ (zuletzt erzeugt/geteilt/empfangen) oder Bildschirm.
-     * Online → SambaNova Vision (Streaming-Sprachausgabe), sonst ML Kit auf dem Gerät.
+     * Online → Cloud-Vision (Streaming-Sprachausgabe), sonst ML Kit auf dem Gerät.
      */
     private suspend fun cameraVision(call: ActionCall, fallbackMode: VisionMode): ActionResult {
         val v = vision ?: return cameraDescribe(call)

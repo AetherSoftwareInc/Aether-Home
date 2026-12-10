@@ -40,7 +40,7 @@ import kotlin.coroutines.resume
 
 /**
  * Fähigkeiten seit 0.9: PC-/Server-Remote (Wake-on-LAN, Webhooks, SSH aus fester Liste),
- * Spotify-Playlist & eigener Webradio-Stream, Übersetzer (SambaNova zuerst, offline ML Kit).
+ * Spotify-Playlist & eigener Webradio-Stream, Übersetzer (Cloud-KI zuerst, offline ML Kit).
  */
 class ToolsBuiltins(
     private val context: Context,
@@ -215,10 +215,10 @@ class ToolsBuiltins(
         else spoken ?: Translate.languages.firstOrNull { it.code == call.arg("setting.default_target") } ?: Translate.languages.first { it.code == "en" }
         val source: Language? = if (toGerman) spoken else Translate.languages.first { it.code == "de" }
 
-        // 1. SambaNova (natürlichere Übersetzung), solange die Cloud erlaubt ist.
+        // 1. Cloud-KI (natürlichere Übersetzung), solange die Cloud erlaubt ist.
         if (cloud.cloudAllowed()) {
             cloud.complete(listOf(CloudMessage("user", Translate.instruction(text, source, target))), maxTokens = 200, timeoutMs = 8_000)
-                ?.let { t -> return done(text, Translate.cleanText(t), target, "SambaNova") }
+                ?.let { t -> return done(text, Translate.cleanText(t), target, "Cloud-KI") }
         }
         // 2. Offline mit ML Kit.
         val mode = call.arg("setting.offline_models").ifBlank { "wifi" }

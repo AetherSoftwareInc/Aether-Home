@@ -34,7 +34,7 @@ class DeviceModeController(
     private val llm: LocalLlm,
     private val ai: AiAssistant,
     private val scope: CoroutineScope,
-    /** SambaNova wird gerade bevorzugt → lokales Modell bleibt entladen (RAM/Akku). */
+    /** Cloud-KI wird gerade bevorzugt → lokales Modell bleibt entladen (RAM/Akku). */
     private val cloudPreferred: kotlinx.coroutines.flow.Flow<Boolean>,
 ) {
     /** Menü „Betriebsmodus …“ öffnet die Auswahl erneut. */

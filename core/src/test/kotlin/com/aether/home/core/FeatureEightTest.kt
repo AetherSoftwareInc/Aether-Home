@@ -10,7 +10,8 @@ import com.aether.home.core.cloud.CloudHealth
 import com.aether.home.core.cloud.CloudMessage
 import com.aether.home.core.cloud.RouteInput
 import com.aether.home.core.cloud.RouteReason
-import com.aether.home.core.cloud.SambaNova
+import com.aether.home.core.cloud.CloudApi
+import com.aether.home.core.cloud.CloudProvider
 import com.aether.home.core.connectors.CommandMatcher
 import com.aether.home.core.connectors.ManifestParser
 import com.aether.home.core.imagegen.ImageFormat
@@ -47,7 +48,7 @@ class FeatureEightTest {
     private fun input(online: Boolean = true, key: Boolean = true, privacy: Boolean = false, localOnly: Boolean = false, enabled: Boolean = true, blocked: RouteReason? = null, local: Boolean = true) =
         RouteInput(cloudEnabled = enabled, hasKey = key, online = online, privacy = privacy, localOnly = localOnly, cloudBlocked = blocked, localAvailable = local)
 
-    // ── SambaNova-First-Routing ──
+    // ── Cloud-First-Routing ──
 
     @Test fun cloudFirstWhenOnlineWithKey() {
         assertEquals(AiRoute.CLOUD, AiRouter.decide(input()).route)
@@ -90,13 +91,13 @@ class FeatureEightTest {
     }
 
     @Test fun requestAndStreamFormat() {
-        val body = SambaNova.requestBody(
-            SambaNova.DEFAULT_MODEL,
+        val body = CloudApi.requestBody(
+            CloudProvider.GROQ.defaultModel,
             listOf(CloudMessage("system", "Du bist Aether."), CloudMessage("user", "Was ist das?", "data:image/jpeg;base64,AAAA")),
             maxTokens = 300, temperature = 0.5f,
         )
         val o = Json.parseToJsonElement(body).jsonObject
-        assertEquals("Meta-Llama-3.3-70B-Instruct", o["model"]!!.jsonPrimitive.content)
+        assertEquals(CloudProvider.GROQ.defaultModel, o["model"]!!.jsonPrimitive.content)
         assertEquals("true", o["stream"]!!.jsonPrimitive.content)
         val msgs = o["messages"]!!.jsonArray
         assertEquals("Du bist Aether.", msgs[0].jsonObject["content"]!!.jsonPrimitive.content)
@@ -104,15 +105,15 @@ class FeatureEightTest {
         assertEquals("image_url", parts[1].jsonObject["type"]!!.jsonPrimitive.content)
         assertTrue(parts[1].jsonObject["image_url"]!!.jsonObject["url"]!!.jsonPrimitive.content.startsWith("data:image/jpeg;base64,"))
 
-        assertEquals(SambaNova.Chunk.Text("Hallo"), SambaNova.parseSseLine("""data: {"choices":[{"index":0,"delta":{"content":"Hallo"}}]}"""))
-        assertEquals(SambaNova.Chunk.Done, SambaNova.parseSseLine("data: [DONE]"))
-        assertNull(SambaNova.parseSseLine("""data: {"choices":[{"delta":{"role":"assistant"}}]}"""))
-        assertNull(SambaNova.parseSseLine(": keep-alive"))
-        assertTrue(SambaNova.parseSseLine("""data: {"error":{"message":"rate limit"}}""") is SambaNova.Chunk.Error)
-        assertEquals("Hi", SambaNova.parseCompletion("""{"choices":[{"message":{"role":"assistant","content":"Hi"}}]}"""))
-        assertEquals("Invalid API key", SambaNova.errorMessage("""{"error":{"message":"Invalid API key"}}"""))
-        assertTrue(SambaNova.looksLikeKey("12345678-1234-1234-1234-123456789012"))
-        assertFalse(SambaNova.looksLikeKey("abc"))
+        assertEquals(CloudApi.Chunk.Text("Hallo"), CloudApi.parseSseLine("""data: {"choices":[{"index":0,"delta":{"content":"Hallo"}}]}"""))
+        assertEquals(CloudApi.Chunk.Done, CloudApi.parseSseLine("data: [DONE]"))
+        assertNull(CloudApi.parseSseLine("""data: {"choices":[{"delta":{"role":"assistant"}}]}"""))
+        assertNull(CloudApi.parseSseLine(": keep-alive"))
+        assertTrue(CloudApi.parseSseLine("""data: {"error":{"message":"rate limit"}}""") is CloudApi.Chunk.Error)
+        assertEquals("Hi", CloudApi.parseCompletion("""{"choices":[{"message":{"role":"assistant","content":"Hi"}}]}"""))
+        assertEquals("Invalid API key", CloudApi.errorMessage("""{"error":{"message":"Invalid API key"}}"""))
+        assertTrue(CloudApi.looksLikeKey("12345678-1234-1234-1234-123456789012"))
+        assertFalse(CloudApi.looksLikeKey("abc"))
     }
 
     // ── Bildanalyse ──
@@ -150,7 +151,7 @@ class FeatureEightTest {
         assertEquals("analyze", m.match("Analysiere das Bild")?.actionId)
         assertEquals("screen", m.match("Was steht auf dem Bildschirm?")?.actionId)
         assertEquals("photo", m.match("Mach ein Foto")?.actionId)
-        assertEquals(2, manifest("camera").versionCode)
+        assertEquals(3, manifest("camera").versionCode)
     }
 
     // ── Bildgenerator ──

@@ -241,7 +241,7 @@
             android:taskAffinity=""
             android:theme="@style/Theme.AetherHome.Picker" />
 
-        <!-- Teilen-Menü: „Aether: Bild erklären“ (SambaNova Vision bzw. offline ML Kit). -->
+        <!-- Teilen-Menü: „Aether: Bild erklären“ (Cloud-Vision bzw. offline ML Kit). -->
         <activity
             android:name=".media.ShareToAetherActivity"
             android:excludeFromRecents="true"

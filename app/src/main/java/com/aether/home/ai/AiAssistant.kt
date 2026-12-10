@@ -32,7 +32,7 @@ class AiAssistant(
 ) {
     /**
      * [streamed]: die Sätze wurden bereits über onSentence ausgegeben.
-     * [cloud]: Antwort kam von SambaNova; [fallbackReason]: warum lokal geantwortet wurde (null = regulär).
+     * [cloud]: Antwort kam von Cloud-KI; [fallbackReason]: warum lokal geantwortet wurde (null = regulär).
      */
     data class Answer(
         val speech: String,
@@ -113,7 +113,7 @@ class AiAssistant(
                 if (local == null) throw e
                 // nahtlos lokal weiter
                 return answerLocal(local, input, history, onText, onSentence)
-                    .copy(fallbackReason = "SambaNova nicht erreichbar (${com.aether.home.core.cloud.CloudErrors.describe(e.failure)}) – lokale KI")
+                    .copy(fallbackReason = "Cloud-KI nicht erreichbar (${com.aether.home.core.cloud.CloudErrors.describe(e.failure)}) – lokale KI")
             }
         }
         if (local == null) return null
@@ -124,7 +124,7 @@ class AiAssistant(
         return answerLocal(local, input, history, onText, onSentence).copy(fallbackReason = reason)
     }
 
-    /** SambaNova: OpenAI-kompatible Nachrichten, Token-Streaming, Satz-für-Satz-Ausgabe. */
+    /** Cloud-KI: OpenAI-kompatible Nachrichten, Token-Streaming, Satz-für-Satz-Ausgabe. */
     private suspend fun answerCloud(
         input: String,
         history: List<Turn>,

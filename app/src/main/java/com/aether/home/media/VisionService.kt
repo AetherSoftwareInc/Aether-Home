@@ -35,9 +35,9 @@ import kotlin.math.max
 data class VisionResult(val text: String, val cloud: Boolean, val imageFile: File?, val streamed: Boolean, val note: String? = null)
 
 /**
- * Bildanalyse – SambaNova Vision zuerst, ML Kit als Offline-Ausweichlösung.
+ * Bildanalyse – Cloud-Vision zuerst, ML Kit als Offline-Ausweichlösung.
  *  - Das Bild wird auf max. 1024 px verkleinert, als JPEG (~80 %) nur im App-Cache abgelegt und als
- *    Base64-Data-URL an SambaNova gesendet. Nichts landet in der Galerie.
+ *    Base64-Data-URL an Cloud-KI gesendet. Nichts landet in der Galerie.
  *  - Offline: Texterkennung, Bild-Labels und Barcode/QR – jeweils kurz geladen und sofort wieder geschlossen
  *    (kein schweres Vision-LLM im RAM).
  */
@@ -196,7 +196,7 @@ class VisionService(
             return com.aether.home.core.cards.AnswerCard(
                 kind = com.aether.home.core.cards.CardKind.VISION,
                 title = title,
-                headline = r.note ?: if (r.cloud) "SambaNova Vision" else "Auf dem Gerät erkannt (ML Kit)",
+                headline = r.note ?: if (r.cloud) "Cloud-Vision" else "Auf dem Gerät erkannt (ML Kit)",
                 lines = lines.take(com.aether.home.core.cards.AnswerCard.MAX_LINES),
                 actions = if (r.imageFile != null) listOf("Per WhatsApp senden" to "schick das bild per whatsapp") else emptyList(),
                 durationMs = (15_000L + lines.size * 3_000L).coerceAtMost(60_000L),

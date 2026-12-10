@@ -136,15 +136,17 @@ data class AppSettings(
     val linkName: String = "",
     /** Geführter System-Assistent (Device Admin, Freigaben) wurde gezeigt. */
     val systemWizardDone: Boolean = false,
-    // ── seit 0.8.0: SambaNova-First ──
-    /** Cloud-KI (SambaNova) hat Vorrang, solange Internet da ist. */
+    // ── seit 0.8.0: Cloud-First (seit 0.9.18: Groq / xAI Grok / Google Gemini statt Cloud-KI) ──
+    /** Cloud-KI hat Vorrang, solange Internet da ist. */
     val cloudAiEnabled: Boolean = true,
-    /** API-Key – nur im App-Speicher (kein Backup, nie im Git). */
+    /** Gewählter Cloud-Anbieter. */
+    val cloudProvider: com.aether.home.core.cloud.CloudProvider = com.aether.home.core.cloud.CloudProvider.DEFAULT,
+    /** API-Key des gewählten Anbieters – nur im App-Speicher (kein Backup, nie im Git). Jeder Anbieter hat seinen eigenen. */
     val cloudApiKey: String = "",
     /** Standard-Key aus dem Build wurde einmalig übernommen. */
     val cloudKeySeeded: Boolean = false,
-    val cloudModel: String = com.aether.home.core.cloud.SambaNova.DEFAULT_MODEL,
-    val cloudVisionModel: String = com.aether.home.core.cloud.SambaNova.DEFAULT_VISION_MODEL,
+    val cloudModel: String = cloudProvider.defaultModel,
+    val cloudVisionModel: String = cloudProvider.defaultVisionModel,
     /** Lokal-Only: nie Cloud, auch wenn Internet da ist. */
     val aiLocalOnly: Boolean = false,
     // ── seit 0.9.0: Dashboard-Werkzeuge ──
@@ -206,7 +208,11 @@ class SettingsRepository(private val context: Context) {
         val BARGE_IN = booleanPreferencesKey("barge_in_voice")
         val PRIVACY = booleanPreferencesKey("privacy_mode")
         val CLOUD_ON = booleanPreferencesKey("cloud_ai_enabled")
-        val CLOUD_KEY = stringPreferencesKey("cloud_api_key")
+        val CLOUD_KEY = stringPreferencesKey("cloud_api_key") // alt (Cloud-KI) – wird nicht mehr gelesen
+        val CLOUD_PROVIDER = stringPreferencesKey("cloud_provider")
+        fun cloudKey(p: com.aether.home.core.cloud.CloudProvider) = stringPreferencesKey("cloud_api_key_${p.id}")
+        fun cloudModel(p: com.aether.home.core.cloud.CloudProvider) = stringPreferencesKey("cloud_model_${p.id}")
+        fun cloudVision(p: com.aether.home.core.cloud.CloudProvider) = stringPreferencesKey("cloud_vision_model_${p.id}")
         val CLOUD_SEEDED = booleanPreferencesKey("cloud_key_seeded")
         val CLOUD_MODEL = stringPreferencesKey("cloud_model")
         val CLOUD_VISION = stringPreferencesKey("cloud_vision_model")
@@ -282,10 +288,11 @@ class SettingsRepository(private val context: Context) {
                 bargeInByVoice = p[Keys.BARGE_IN] ?: d.bargeInByVoice,
                 privacyMode = p[Keys.PRIVACY] ?: d.privacyMode,
                 cloudAiEnabled = p[Keys.CLOUD_ON] ?: d.cloudAiEnabled,
-                cloudApiKey = p[Keys.CLOUD_KEY] ?: d.cloudApiKey,
+                cloudProvider = com.aether.home.core.cloud.CloudProvider.of(p[Keys.CLOUD_PROVIDER]),
+                cloudApiKey = p[Keys.cloudKey(com.aether.home.core.cloud.CloudProvider.of(p[Keys.CLOUD_PROVIDER]))] ?: "",
                 cloudKeySeeded = p[Keys.CLOUD_SEEDED] ?: d.cloudKeySeeded,
-                cloudModel = (p[Keys.CLOUD_MODEL] ?: d.cloudModel).ifBlank { d.cloudModel },
-                cloudVisionModel = (p[Keys.CLOUD_VISION] ?: d.cloudVisionModel).ifBlank { d.cloudVisionModel },
+                cloudModel = com.aether.home.core.cloud.CloudProvider.of(p[Keys.CLOUD_PROVIDER]).let { cp -> p[Keys.cloudModel(cp)]?.takeIf { it.isNotBlank() } ?: cp.defaultModel },
+                cloudVisionModel = com.aether.home.core.cloud.CloudProvider.of(p[Keys.CLOUD_PROVIDER]).let { cp -> p[Keys.cloudVision(cp)]?.takeIf { it.isNotBlank() } ?: cp.defaultVisionModel },
                 aiLocalOnly = p[Keys.LOCAL_ONLY] ?: d.aiLocalOnly,
                 dashboardTiles = p[Keys.TILES] ?: d.dashboardTiles,
                 guestMode = p[Keys.GUEST] ?: d.guestMode,
@@ -351,9 +358,11 @@ class SettingsRepository(private val context: Context) {
     suspend fun setBargeInByVoice(on: Boolean) = edit { it[Keys.BARGE_IN] = on }
     suspend fun setPrivacyMode(on: Boolean) = edit { it[Keys.PRIVACY] = on }
     suspend fun setCloudAiEnabled(on: Boolean) = edit { it[Keys.CLOUD_ON] = on }
-    suspend fun setCloudApiKey(key: String) = edit { it[Keys.CLOUD_KEY] = key.trim().take(200); it[Keys.CLOUD_SEEDED] = true }
-    suspend fun setCloudModel(model: String) = edit { it[Keys.CLOUD_MODEL] = model.trim().take(80) }
-    suspend fun setCloudVisionModel(model: String) = edit { it[Keys.CLOUD_VISION] = model.trim().take(80) }
+    suspend fun setCloudProvider(p: com.aether.home.core.cloud.CloudProvider) = edit { it[Keys.CLOUD_PROVIDER] = p.id }
+    private fun activeProvider(prefs: MutablePreferences) = com.aether.home.core.cloud.CloudProvider.of(prefs[Keys.CLOUD_PROVIDER])
+    suspend fun setCloudApiKey(key: String) = edit { it[Keys.cloudKey(activeProvider(it))] = key.trim().take(200) }
+    suspend fun setCloudModel(model: String) = edit { it[Keys.cloudModel(activeProvider(it))] = model.trim().take(80) }
+    suspend fun setCloudVisionModel(model: String) = edit { it[Keys.cloudVision(activeProvider(it))] = model.trim().take(80) }
     suspend fun setAiLocalOnly(on: Boolean) = edit { it[Keys.LOCAL_ONLY] = on }
     suspend fun setDashboardTiles(on: Boolean) = edit { it[Keys.TILES] = on }
     suspend fun setGuestMode(on: Boolean) = edit { it[Keys.GUEST] = on }
@@ -363,12 +372,18 @@ class SettingsRepository(private val context: Context) {
     suspend fun setNfcRoutine(id: String) = edit { it[Keys.NFC_ROUTINE] = id }
     suspend fun setFocus(endsAt: Long, dnd: Boolean) = edit { it[Keys.FOCUS_END] = endsAt; it[Keys.FOCUS_DND] = dnd }
 
-    /** Übernimmt einmalig einen beim Build hinterlegten Standard-Key (nie im Quellcode). */
-    suspend fun seedCloudKey(defaultKey: String) = edit {
-        if (it[Keys.CLOUD_SEEDED] != true) {
-            if ((it[Keys.CLOUD_KEY] ?: "").isBlank() && defaultKey.isNotBlank()) it[Keys.CLOUD_KEY] = defaultKey.trim()
-            it[Keys.CLOUD_SEEDED] = true
+    /**
+     * Übernimmt beim Build hinterlegte Standard-Keys (nur lokale Testbuilds, nie im Quellcode) für Anbieter ohne Key.
+     * Ist für den gewählten Anbieter keiner da, aber für einen anderen, wird auf diesen umgestellt.
+     */
+    suspend fun seedCloudKeys(defaults: Map<com.aether.home.core.cloud.CloudProvider, String>) = edit {
+        for ((p, k) in defaults) if (k.isNotBlank() && (it[Keys.cloudKey(p)] ?: "").isBlank()) it[Keys.cloudKey(p)] = k.trim()
+        val active = activeProvider(it)
+        if ((it[Keys.cloudKey(active)] ?: "").isBlank()) {
+            com.aether.home.core.cloud.CloudProvider.entries.firstOrNull { p -> !(it[Keys.cloudKey(p)]).isNullOrBlank() }
+                ?.let { p -> it[Keys.CLOUD_PROVIDER] = p.id }
         }
+        it[Keys.CLOUD_SEEDED] = true
     }
     suspend fun setBriefingEnabled(on: Boolean) = edit { it[Keys.BRIEFING] = on }
     suspend fun setBriefingWindow(w: String) = edit { it[Keys.BRIEFING_WINDOW] = w.take(20) }

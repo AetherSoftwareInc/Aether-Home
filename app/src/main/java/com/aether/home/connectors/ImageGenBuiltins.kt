@@ -85,7 +85,7 @@ class ImageGenBuiltins(
         val format = ImageFormat.of(call.arg("setting.format"))
         return lock.withLock {
             runCatching { lastPromptFile.writeText(prompt) }
-            // Prompt per SambaNova ins Englische (bessere Bilder) – nur, wenn die Cloud gerade erlaubt ist.
+            // Prompt per Cloud-KI ins Englische (bessere Bilder) – nur, wenn die Cloud gerade erlaubt ist.
             val english = if (call.arg("setting.enhance") != "false" && cloud.cloudAllowed()) {
                 cloud.complete(listOf(CloudMessage("user", ImageGen.enhanceInstruction(prompt))), maxTokens = 120, timeoutMs = 6_000)
                     ?.trim()?.trim('"', '„', '“')?.take(ImageGen.MAX_PROMPT)
