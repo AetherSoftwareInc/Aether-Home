@@ -243,7 +243,12 @@ class WakeWordController(
         data class Failed(val code: Int) : ListenResult
     }
 
-    private suspend fun listenOnce(): ListenResult = withContext(Dispatchers.Main) {
+    private suspend fun listenOnce(): ListenResult {
+        val offlineOnly = settings.current().aiLocalOnly
+        return listenOnce(offlineOnly)
+    }
+
+    private suspend fun listenOnce(offlineOnly: Boolean): ListenResult = withContext(Dispatchers.Main) {
         suspendCancellableCoroutine { cont ->
             val finished = AtomicBoolean(false)
             fun finish(result: ListenResult) {
@@ -254,7 +259,7 @@ class WakeWordController(
                     finish(if (alternatives.isEmpty()) ListenResult.Failed(SpeechRecognizer.ERROR_NO_MATCH) else ListenResult.Heard(alternatives))
 
                 override fun onError(code: Int) = finish(ListenResult.Failed(code))
-            })
+            }, offlineOnly = offlineOnly)
             cont.invokeOnCancellation { mainHandler.post { source.cancel(token) } }
         }
     }

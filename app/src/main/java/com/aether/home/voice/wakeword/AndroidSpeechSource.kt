@@ -25,14 +25,20 @@ class AndroidSpeechSource(private val context: Context) {
     }
 
     private var recognizer: SpeechRecognizer? = null
+    /** Mit welcher Art Erkenner [recognizer] gebaut wurde (true = On-Device). */
+    private var recognizerOnDevice: Boolean? = null
     private var session = 0
     private var active: Callback? = null
 
     val isAvailable: Boolean get() = SpeechRecognizer.isRecognitionAvailable(context)
 
     @MainThread
-    fun listen(callback: Callback, languageTag: String = "de-DE"): Int {
-        val r = recognizer ?: create().also { recognizer = it }
+    fun listen(callback: Callback, languageTag: String = "de-DE", offlineOnly: Boolean = false): Int {
+        // Online erkennt Googles Server-Erkennung deutlich besser als das On-Device-Modell –
+        // die Offline-Erkennung nur ohne Netz oder im Lokal-Only-Modus.
+        val onDevice = offlineOnly || !online()
+        if (recognizer != null && recognizerOnDevice != onDevice) { recognizer?.destroy(); recognizer = null }
+        val r = recognizer ?: create(onDevice).also { recognizer = it; recognizerOnDevice = onDevice }
         val token = ++session
         active = callback
         r.setRecognitionListener(object : RecognitionListener {
@@ -65,7 +71,11 @@ class AndroidSpeechSource(private val context: Context) {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, languageTag)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5) // N-Best: alle Varianten prüfen
-            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, onDevice)
+            // Kurze Denkpausen nicht als Satzende werten (sonst wird man mitten im Satz abgeschnitten).
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1_200L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 900L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 1_500L)
         }
         r.startListening(intent)
         return token
@@ -83,13 +93,19 @@ class AndroidSpeechSource(private val context: Context) {
     fun destroy() {
         recognizer?.destroy()
         recognizer = null
+        recognizerOnDevice = null
         active?.onError(SpeechRecognizer.ERROR_CLIENT)
         active = null
         session++
     }
 
-    private fun create(): SpeechRecognizer =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) {
+    private fun online(): Boolean = runCatching {
+        val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
+        cm.getNetworkCapabilities(cm.activeNetwork)?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+    }.getOrDefault(false)
+
+    private fun create(onDevice: Boolean): SpeechRecognizer =
+        if (onDevice && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) {
             SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
         } else {
             SpeechRecognizer.createSpeechRecognizer(context)
