@@ -15,7 +15,7 @@ jobs:
       - name: Versionsnummer festlegen
         run: |
           echo "VERSION_CODE=$((203 + ${{ github.run_number }}))" >> "$GITHUB_ENV"
-          echo "VERSION_NAME=0.9.${{ github.run_number }}" >> "$GITHUB_ENV"
+          echo "VERSION_NAME=0.9.37" >> "$GITHUB_ENV"
       # Das Repo nutzt SHA-256-Objekte; actions/checkout unterstuetzt das nicht,
       # ein normales git clone erkennt das Format automatisch.
       - name: Checkout (SHA-256-Repo)
@@ -29,13 +29,6 @@ jobs:
           distribution: temurin
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
-
-      # Gleicher Test-Schlüssel für alle CI-Builds -> installierte Test-APKs lassen sich per Auto-Update aktualisieren.
-      - name: Test-Signaturschlüssel wiederverwenden
-        uses: actions/cache@v4
-        with:
-          path: ~/.android/debug.keystore
-          key: aether-debug-keystore-v1
 
       - name: Quellen prüfen (Stimmpakete, Bildmodell, KI-Modelle, Radio – nur Hinweis)
         continue-on-error: true
@@ -71,17 +64,48 @@ jobs:
             --no-daemon --stacktrace 2>&1 | tee build.log
           grep -E "sherpa-onnx|WARNUNG" build.log || true
 
+      - name: APK mit dauerhaftem Release-Schluessel signieren
+        if: github.event_name == 'push' && github.event.repository.default_branch == github.ref_name
+        env:
+          AETHER_RELEASE_KEYSTORE: ${{ secrets.AETHER_RELEASE_KEYSTORE }}
+          AETHER_RELEASE_PASSWORD: ${{ secrets.AETHER_RELEASE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          : "${AETHER_RELEASE_KEYSTORE:?Release-Keyspeicher fehlt}"
+          : "${AETHER_RELEASE_PASSWORD:?Release-Passwort fehlt}"
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)
+          KEYSTORE=$(mktemp "$RUNNER_TEMP/aether-release.XXXXXXXX")
+          trap 'rm -f -- "$KEYSTORE"' EXIT
+          printf '%s' "$AETHER_RELEASE_KEYSTORE" | base64 --decode > "$KEYSTORE"
+          APK_DIR=app/build/outputs/apk/debug
+          "$APKSIGNER" sign --ks "$KEYSTORE" --ks-type PKCS12 --ks-key-alias aether-home \
+            --ks-pass env:AETHER_RELEASE_PASSWORD --out "$APK_DIR/aether-public.apk" "$APK_DIR/app-debug.apk"
+          EXPECTED=5731a8590834123b6ffdb932b87b4f087eaa670194f640195fb6b8548bb78e75
+          ACTUAL=$("$APKSIGNER" verify --print-certs "$APK_DIR/aether-public.apk" |
+            awk '/^Signer #1 certificate SHA-256 digest:/ { print $NF }')
+          if [ "$ACTUAL" != "$EXPECTED" ]; then
+            echo "::error::Falscher Signaturschluessel fuer die oeffentliche APK."
+            exit 1
+          fi
+
       - name: APKs einsammeln
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk "dist/Aether-Home-$VERSION_NAME.apk"
+          APK_DIR=app/build/outputs/apk/debug
+          SOURCE="$APK_DIR/app-debug.apk"
+          SIGNING=test
+          if [[ -f "$APK_DIR/aether-public.apk" ]]; then
+            SOURCE="$APK_DIR/aether-public.apk"
+            SIGNING=release
+          fi
+          cp "$SOURCE" "dist/Aether-Home-$VERSION_NAME.apk"
           cp app/build/outputs/apk/release/app-release-unsigned.apk "dist/aether-home-$VERSION_NAME-release-unsigned.apk"
           APK="Aether-Home-$VERSION_NAME.apk"
           SHA=$(sha256sum "dist/$APK" | cut -d' ' -f1)
           SIZE=$(stat -c%s "dist/$APK")
           cat > dist/update.json <<EOF
           {"versionCode": $VERSION_CODE, "versionName": "$VERSION_NAME", "apk": "$APK", "sha256": "$SHA",
-           "sizeBytes": $SIZE, "minSdk": 26, "signing": "test",
+           "sizeBytes": $SIZE, "minSdk": 26, "signing": "$SIGNING",
            "notes": ["Update-Suche per Sprache, Vollbild-Update und Startanimation", "Aether Fast Drop mit Geräteauswahl und PC-Unterstützung", "Helligkeit, Lautstärkestufen und Foto mit Hut per Sprache"]}
           EOF
           ls -la dist
@@ -92,19 +116,6 @@ jobs:
           name: aether-home-${{ env.VERSION_NAME }}
           path: dist/*
 
-      - name: Update-Signatur mit v0.9.35 abgleichen
-        if: github.event_name == 'push' && github.event.repository.default_branch == github.ref_name
-        run: |
-          set -o pipefail
-          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)
-          EXPECTED=fcc9614b3b6f265898ee8e81a57459cd37f4ba5868014f4b8e459b578941f5d5
-          ACTUAL=$("$APKSIGNER" verify --print-certs "dist/Aether-Home-$VERSION_NAME.apk" |
-            awk '/^Signer #1 certificate SHA-256 digest:/ { print $NF }')
-          if [ "$ACTUAL" != "$EXPECTED" ]; then
-            echo "::error::Diese APK kann v0.9.35 nicht aktualisieren. Den bisherigen Signaturschlüssel wiederherstellen."
-            exit 1
-          fi
-
       - name: GitHub-Release veröffentlichen
         if: github.event_name == 'push' && github.event.repository.default_branch == github.ref_name
         env:
@@ -114,7 +125,7 @@ jobs:
           cat > notes.md <<EOF
           **Aether Home $VERSION_NAME** (Build $VERSION_CODE, Branch \`${GITHUB_REF_NAME}\`)
 
-          - **Aether-Home-$VERSION_NAME.apk** – installierbar (mit Test-Schlüssel signiert). Diese Datei aufs Gerät laden und öffnen.
+          - **Aether-Home-$VERSION_NAME.apk** – mit dem dauerhaften Aether-Release-Schlüssel signiert. Beim Wechsel von v0.9.35 oder einer Test-APK ist eine einmalige Neuinstallation nötig.
           - **aether-home-$VERSION_NAME-release-unsigned.apk** – unsignierte Release-Variante (zum späteren Signieren mit eigenem Schlüssel; so nicht installierbar).
           - **update.json** – Versionsinfo für den eingebauten Auto-Updater.
 
