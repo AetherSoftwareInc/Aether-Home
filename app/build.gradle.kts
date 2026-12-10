@@ -1,17 +1,22 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.net.HttpURLConnection
+import java.net.URI
 import java.util.Properties
+import javax.inject.Inject
 
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
 }
 
 /*
- * FESTER SIGNATURSCHLÜSSEL = Einstellungen bleiben bei Updates erhalten.
- * Android installiert ein Update nur, wenn es mit demselben Schlüssel signiert ist wie die
- * installierte Version. Ein anderer Schlüssel erzwingt Deinstallieren -> alle Daten wären weg.
- * Deshalb werden Debug- UND Release-Builds mit demselben Schlüssel aus keystore.properties signiert.
+ * SIGNIERUNG
+ *  - Liegt keystore.properties (mit signing/aether-release.jks) im Projekt, werden Debug UND Release
+ *    damit signiert -> Updates behalten alle Einstellungen.
+ *  - Ohne keystore.properties entsteht eine UNSIGNIERTE Release-APK (app-release-unsigned.apk).
+ *    Android installiert unsignierte APKs nicht – zum Testen die Debug-APK nehmen oder später signieren.
  * keystore.properties und *.jks sind in .gitignore – NIE committen, aber unbedingt sichern!
  */
 val keystoreProps = Properties().apply {
@@ -19,6 +24,11 @@ val keystoreProps = Properties().apply {
     if (f.exists()) f.inputStream().use { load(it) }
 }
 val hasReleaseKey = keystoreProps.getProperty("storeFile")?.let { rootProject.file(it).exists() } == true
+
+/** versionCode kommt vom Build-Server (fortlaufend), lokal aus gradle.properties bzw. Standardwert. */
+val appVersionCode = providers.gradleProperty("aether.versionCode").orNull?.toIntOrNull() ?: 2
+val appVersionName = providers.gradleProperty("aether.versionName").orNull ?: "0.2.0"
+val supportedAbis = listOf("arm64-v8a", "armeabi-v7a")
 
 android {
     namespace = "com.aether.home"
@@ -30,9 +40,21 @@ android {
         // Hinweis: Ab targetSdk 36 ignoriert Android 16 auf großen Displays (sw >= 600dp)
         // Orientierungs-Sperren. Siehe README, Abschnitt "Landscape-Lock".
         targetSdk = 35
-        // Bei JEDEM neuen Build für Updates erhöhen (Android verweigert Downgrades).
-        versionCode = 1
-        versionName = "0.1.0"
+        // Muss bei JEDEM Update steigen (Android verweigert Downgrades). Der Build-Server zählt automatisch hoch.
+        versionCode = appVersionCode
+        versionName = appVersionName
+
+        // Nur ARM: das sind praktisch alle Tablets/Displays; spart viel APK-Größe (native KI-Bibliotheken).
+        ndk { abiFilters += supportedAbis }
+
+        // Auto-Update-Quelle (GitHub Releases) und Konnektor-Store-Quellen (die erste erreichbare gewinnt).
+        buildConfigField("String", "UPDATE_REPO", "\"AetherSoftwareInc/Aether-Home\"")
+        buildConfigField(
+            "String[]", "STORE_INDEX_URLS",
+            "new String[]{" +
+                "\"https://raw.githubusercontent.com/AetherSoftwareInc/Aether-Home/main/store/index.json\"," +
+                "\"https://raw.githubusercontent.com/AetherSoftwareInc/Aether-Home/ccr-49447db3-wkhic5/store/index.json\"}",
+        )
     }
 
     signingConfigs {
@@ -55,8 +77,8 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // Ohne keystore.properties: Debug-Schlüssel (nur zum Testen – Updates später nicht möglich!).
-            signingConfig = signingConfigs.getByName(if (hasReleaseKey) "aether" else "debug")
+            // Ohne eigenen Schlüssel bewusst UNSIGNIERT (kein zufälliger Debug-Schlüssel in Release-Builds).
+            signingConfig = if (hasReleaseKey) signingConfigs.getByName("aether") else null
         }
     }
 
@@ -71,12 +93,128 @@ android {
     }
 
     packaging {
-        resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" }
+        resources {
+            excludes += setOf("/META-INF/{AL2.0,LGPL2.1}", "/META-INF/DEPENDENCIES", "/META-INF/LICENSE*", "/META-INF/NOTICE*")
+        }
     }
 }
 
 kotlin {
     compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
+}
+
+/* ════════════════════════════════════════════════════════════════════════════════════════
+ * NEURONALE STIMMEN: sherpa-onnx (Apache-2.0, https://github.com/k2-fsa/sherpa-onnx)
+ * Lädt beim Build die Android-Bibliotheken (.so) und die passende Kotlin-API (Tts.kt) der
+ * angegebenen Version. Ohne Internet beim Build wird ein Platzhalter eingebaut – die App
+ * nutzt dann automatisch die System-Stimme und zeigt das in den Einstellungen an.
+ * Version: gradle.properties -> sherpaOnnxVersion
+ * ════════════════════════════════════════════════════════════════════════════════════════ */
+abstract class PrepareSherpaOnnx : DefaultTask() {
+    @get:Input abstract val version: Property<String>
+    @get:Input abstract val abis: ListProperty<String>
+    @get:InputFile abstract val stubSource: RegularFileProperty
+    @get:Internal abstract val workDir: DirectoryProperty
+    @get:OutputDirectory abstract val jniDir: DirectoryProperty
+    @get:OutputDirectory abstract val srcDir: DirectoryProperty
+    @get:Inject abstract val archives: ArchiveOperations
+    @get:Inject abstract val fs: FileSystemOperations
+
+    @TaskAction
+    fun run() {
+        val jni = jniDir.get().asFile.apply { deleteRecursively(); mkdirs() }
+        val src = srcDir.get().asFile.apply { deleteRecursively(); mkdirs() }
+        val target = File(src, "com/k2fsa/sherpa/onnx/Tts.kt").apply { parentFile.mkdirs() }
+        val work = workDir.get().asFile.apply { mkdirs() }
+        val v = version.get().removePrefix("v")
+        try {
+            val archive = File(work, "sherpa-onnx-v$v-android.tar.bz2")
+            if (!archive.exists() || archive.length() < 1_000_000) {
+                download("https://github.com/k2-fsa/sherpa-onnx/releases/download/v$v/sherpa-onnx-v$v-android.tar.bz2", archive)
+            }
+            val unpacked = File(work, "unpacked-$v")
+            if (!unpacked.exists()) {
+                fs.copy {
+                    from(archives.tarTree(archives.bzip2(archive)))
+                    include("**/*.so")
+                    into(unpacked)
+                }
+            }
+            var copied = 0
+            for (abi in abis.get()) {
+                val libs = unpacked.walkTopDown().filter { it.isFile && it.name.endsWith(".so") && it.parentFile.name == abi }.toList()
+                if (libs.none { it.name == "libsherpa-onnx-jni.so" }) throw GradleException("libsherpa-onnx-jni.so für $abi fehlt im Archiv")
+                val dir = File(jni, abi).apply { mkdirs() }
+                libs.forEach { it.copyTo(File(dir, it.name), overwrite = true); copied++ }
+            }
+            val tts = listOf(
+                "https://raw.githubusercontent.com/k2-fsa/sherpa-onnx/v$v/sherpa-onnx/kotlin-api/Tts.kt",
+                "https://raw.githubusercontent.com/k2-fsa/sherpa-onnx/v$v/android/SherpaOnnxTts/app/src/main/java/com/k2fsa/sherpa/onnx/Tts.kt",
+            ).firstNotNullOfOrNull { url -> runCatching { File(work, "Tts-$v.kt").also { download(url, it) } }.getOrNull() }
+                ?: throw GradleException("Tts.kt für v$v nicht gefunden")
+            tts.copyTo(target, overwrite = true)
+            logger.lifecycle("sherpa-onnx v$v eingebunden ($copied native Bibliotheken für ${abis.get()})")
+        } catch (e: Exception) {
+            jni.deleteRecursively()
+            jni.mkdirs()
+            stubSource.get().asFile.copyTo(target, overwrite = true)
+            logger.warn("WARNUNG: sherpa-onnx v$v konnte nicht geladen werden (${e.message}). Platzhalter eingebaut – neuronale Stimmen sind deaktiviert.")
+        }
+    }
+
+    private fun download(url: String, out: File) {
+        val conn = URI(url).toURL().openConnection() as HttpURLConnection
+        conn.instanceFollowRedirects = true
+        conn.connectTimeout = 30_000
+        conn.readTimeout = 120_000
+        conn.setRequestProperty("User-Agent", "AetherHome-Build")
+        val code = conn.responseCode
+        if (code !in 200..299) throw GradleException("HTTP $code für $url")
+        val tmp = File(out.parentFile, out.name + ".part")
+        conn.inputStream.use { input -> tmp.outputStream().use { input.copyTo(it) } }
+        if (!tmp.renameTo(out)) {
+            tmp.copyTo(out, overwrite = true)
+            tmp.delete()
+        }
+    }
+}
+
+/** Kopiert /store (Konnektor-Manifeste + Index) als eingebaute Offline-Kopie nach assets/store. */
+abstract class SyncStoreAssets : DefaultTask() {
+    @get:InputDirectory abstract val storeDir: DirectoryProperty
+    @get:OutputDirectory abstract val outputDir: DirectoryProperty
+    @get:Inject abstract val fs: FileSystemOperations
+
+    @TaskAction
+    fun run() {
+        val out = outputDir.get().dir("store")
+        fs.sync {
+            from(storeDir) { include("index.json", "connectors/**/manifest.json") }
+            into(out)
+        }
+    }
+}
+
+val prepareSherpaOnnx = tasks.register<PrepareSherpaOnnx>("prepareSherpaOnnx") {
+    version.set(providers.gradleProperty("sherpaOnnxVersion").orElse("1.12.10"))
+    abis.set(supportedAbis)
+    stubSource.set(layout.projectDirectory.file("sherpa/TtsStub.kt.txt"))
+    workDir.set(layout.buildDirectory.dir("sherpa-cache"))
+    jniDir.set(layout.buildDirectory.dir("generated/sherpa/jniLibs"))
+    srcDir.set(layout.buildDirectory.dir("generated/sherpa/kotlin"))
+}
+
+val syncStoreAssets = tasks.register<SyncStoreAssets>("syncStoreAssets") {
+    storeDir.set(rootProject.layout.projectDirectory.dir("store"))
+    outputDir.set(layout.buildDirectory.dir("generated/storeAssets"))
+}
+
+androidComponents {
+    onVariants { variant ->
+        variant.sources.java?.addGeneratedSourceDirectory(prepareSherpaOnnx, PrepareSherpaOnnx::srcDir)
+        variant.sources.jniLibs?.addGeneratedSourceDirectory(prepareSherpaOnnx, PrepareSherpaOnnx::jniDir)
+        variant.sources.assets?.addGeneratedSourceDirectory(syncStoreAssets, SyncStoreAssets::outputDir)
+    }
 }
 
 dependencies {
@@ -86,21 +224,32 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
+    implementation(libs.androidx.lifecycle.service)
     implementation(libs.androidx.activity.compose)
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.ui.graphics)
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.compose.material3)
-    // Nur der kleine Core-Icon-Satz – "material-icons-extended" (~30 MB) bewusst NICHT.
-    implementation(libs.androidx.compose.material.icons.core)
+    // Vollständiger Material-Icon-Satz (abgerundeter Stil). R8 entfernt in Release-Builds alle ungenutzten Icons.
+    implementation(libs.androidx.compose.material.icons.extended)
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.kotlinx.serialization.json)
 
-    // PLATZHALTER – externe KI-/Audio-Libraries (erst bei Bedarf aktivieren):
-    // implementation(files("libs/sherpa-onnx.aar"))                       // neuronale TTS (Piper/VITS) + Keyword-Spotting
+    // Anwesenheitserkennung (App-Starter-Konnektor): CameraX – ausgewertet werden nur Helligkeitswerte, nichts wird gespeichert.
+    implementation(libs.androidx.camera.core)
+    implementation(libs.androidx.camera.camera2)
+    implementation(libs.androidx.camera.lifecycle)
+
+    // Stimmpakete von sherpa-onnx sind .tar.bz2-Archive.
+    implementation(libs.commons.compress)
+
+    // Lokale Bildersuche: TensorFlow Lite (läuft komplett auf dem Gerät, keine Telemetrie).
+    implementation(libs.tensorflow.lite)
+
+    // PLATZHALTER – weitere externe KI-Bibliotheken (erst bei Bedarf aktivieren):
     // implementation("com.google.mediapipe:tasks-genai:<version>")       // lokales LLM (MediaPipe LLM Inference)
-    // implementation("com.google.mediapipe:tasks-text:<version>")        // On-Device-Textklassifikation (Toxizität)
 
     debugImplementation(libs.androidx.compose.ui.tooling)
     testImplementation(libs.junit)

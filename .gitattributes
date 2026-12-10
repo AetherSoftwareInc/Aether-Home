@@ -1,0 +1,4 @@
+# Store-Dateien byte-genau halten (SHA-256 im Index darf sich durch Zeilenenden nicht aendern)
+store/** -text
+*.sh text eol=lf
+gradlew text eol=lf

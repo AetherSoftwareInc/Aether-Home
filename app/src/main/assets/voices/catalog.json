@@ -1,44 +1,65 @@
 {
-  "_hinweis": "Beispielkatalog. Für Produktion: Dateien auf eigenem CDN spiegeln, sha256 eintragen (leer = keine Prüfung) und Lizenzen prüfen. Für sherpa-onnx werden zusätzlich tokens.txt und espeak-ng-data benötigt (vorkonvertierte Pakete: github.com/k2-fsa/sherpa-onnx/releases, Tag tts-models).",
+  "_hinweis": "Neuronale deutsche Stimmen (Piper/VITS), vorkonvertiert für sherpa-onnx. Jedes Archiv enthält model.onnx, tokens.txt und espeak-ng-data. sha256 leer = keine Prüfung (PLATZHALTER: für Produktion Prüfsummen eintragen oder Dateien auf eigenem Server spiegeln). Lizenzen vor Veröffentlichung prüfen (MODEL_CARD im Archiv).",
   "packs": [
     {
       "id": "de_thorsten_medium",
-      "displayName": "Thorsten – natürlich (Deutsch)",
+      "displayName": "Thorsten – natürlich",
+      "description": "Männlich, ausgewogene Qualität und Geschwindigkeit (empfohlen)",
       "language": "de-DE",
       "engine": "PIPER_VITS",
       "quality": "mittel",
-      "sizeBytes": 63000000,
-      "license": "Thorsten-Voice (CC0) – vor Release prüfen",
-      "files": [
-        { "name": "model.onnx", "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/de/de_DE/thorsten/medium/de_DE-thorsten-medium.onnx", "sha256": "" },
-        { "name": "model.onnx.json", "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/de/de_DE/thorsten/medium/de_DE-thorsten-medium.onnx.json", "sha256": "" }
-      ]
+      "sizeBytes": 64000000,
+      "license": "Thorsten-Voice, CC0",
+      "archive": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-de_DE-thorsten-medium.tar.bz2",
+      "sha256": ""
     },
     {
       "id": "de_thorsten_high",
-      "displayName": "Thorsten – hohe Qualität (Deutsch)",
+      "displayName": "Thorsten – hohe Qualität",
+      "description": "Männlich, sehr natürlich, braucht mehr Rechenleistung",
       "language": "de-DE",
       "engine": "PIPER_VITS",
       "quality": "hoch",
-      "sizeBytes": 114000000,
-      "license": "Thorsten-Voice (CC0) – vor Release prüfen",
-      "files": [
-        { "name": "model.onnx", "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/de/de_DE/thorsten/high/de_DE-thorsten-high.onnx", "sha256": "" },
-        { "name": "model.onnx.json", "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/de/de_DE/thorsten/high/de_DE-thorsten-high.onnx.json", "sha256": "" }
-      ]
+      "sizeBytes": 110000000,
+      "license": "Thorsten-Voice, CC0",
+      "archive": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-de_DE-thorsten-high.tar.bz2",
+      "sha256": ""
+    },
+    {
+      "id": "de_eva_k_xlow",
+      "displayName": "Eva – schlank",
+      "description": "Weiblich, sehr klein und schnell – ideal für schwächere Geräte",
+      "language": "de-DE",
+      "engine": "PIPER_VITS",
+      "quality": "einfach",
+      "sizeBytes": 30000000,
+      "license": "siehe MODEL_CARD im Paket",
+      "archive": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-de_DE-eva_k-x_low.tar.bz2",
+      "sha256": ""
     },
     {
       "id": "de_kerstin_low",
-      "displayName": "Kerstin – schlank (Deutsch)",
+      "displayName": "Kerstin – klar",
+      "description": "Weiblich, gute Verständlichkeit",
       "language": "de-DE",
       "engine": "PIPER_VITS",
       "quality": "niedrig",
-      "sizeBytes": 63000000,
-      "license": "siehe MODEL_CARD des Pakets – vor Release prüfen",
-      "files": [
-        { "name": "model.onnx", "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/de/de_DE/kerstin/low/de_DE-kerstin-low.onnx", "sha256": "" },
-        { "name": "model.onnx.json", "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/de/de_DE/kerstin/low/de_DE-kerstin-low.onnx.json", "sha256": "" }
-      ]
+      "sizeBytes": 64000000,
+      "license": "siehe MODEL_CARD im Paket",
+      "archive": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-de_DE-kerstin-low.tar.bz2",
+      "sha256": ""
+    },
+    {
+      "id": "de_ramona_low",
+      "displayName": "Ramona – warm",
+      "description": "Weiblich, ruhige Stimmlage",
+      "language": "de-DE",
+      "engine": "PIPER_VITS",
+      "quality": "niedrig",
+      "sizeBytes": 64000000,
+      "license": "siehe MODEL_CARD im Paket",
+      "archive": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-de_DE-ramona-low.tar.bz2",
+      "sha256": ""
     }
   ]
 }

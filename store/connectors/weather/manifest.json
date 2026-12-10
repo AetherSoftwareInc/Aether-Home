@@ -1,0 +1,96 @@
+{
+  "schemaVersion": 1,
+  "id": "aether.weather",
+  "name": "Wetter",
+  "version": "1.0.0",
+  "versionCode": 1,
+  "category": "organization",
+  "icon": "partly_cloudy",
+  "author": "Aether Home",
+  "description": "Aktuelles Wetter und Vorhersage über Open-Meteo – ohne Konto, ohne Tracking.",
+  "tags": [
+    "wetter",
+    "vorhersage",
+    "temperatur",
+    "regen",
+    "sonne",
+    "wind",
+    "klima"
+  ],
+  "network": {
+    "allowedHosts": [
+      "api.open-meteo.com",
+      "geocoding-api.open-meteo.com"
+    ]
+  },
+  "actions": [
+    {
+      "id": "current",
+      "title": "Aktuelles Wetter",
+      "icon": "thermostat",
+      "risk": "low",
+      "utterances": [
+        "wie ist das wetter [gerade|jetzt|heute]",
+        "wie warm ist es [draußen|draussen]",
+        "wetter [heute|jetzt]",
+        "wie kalt ist es [draußen|draussen]",
+        "wie viel grad (sind es|hat es) [draußen|draussen]"
+      ],
+      "handler": {
+        "type": "builtin",
+        "builtin": "weather.current"
+      }
+    },
+    {
+      "id": "forecast",
+      "title": "Vorhersage",
+      "icon": "calendar",
+      "risk": "low",
+      "utterances": [
+        "wie wird das wetter {when}",
+        "wetter {when}",
+        "(regnet|schneit) es {when}",
+        "wettervorhersage [für|fuer] {when}",
+        "wettervorhersage"
+      ],
+      "params": [
+        {
+          "name": "when",
+          "label": "Zeitraum",
+          "type": "text",
+          "default": "morgen"
+        }
+      ],
+      "handler": {
+        "type": "builtin",
+        "builtin": "weather.forecast"
+      }
+    },
+    {
+      "id": "place",
+      "title": "Wetter an einem Ort",
+      "icon": "location",
+      "risk": "low",
+      "utterances": [
+        "wie ist das wetter in {place}",
+        "wetter in {place}",
+        "wie warm ist es in {place}"
+      ],
+      "params": [
+        {
+          "name": "place",
+          "label": "Ort",
+          "type": "text",
+          "required": true
+        }
+      ],
+      "handler": {
+        "type": "builtin",
+        "builtin": "weather.place"
+      }
+    }
+  ],
+  "changelog": [
+    "1.0.0: Erste Version"
+  ]
+}

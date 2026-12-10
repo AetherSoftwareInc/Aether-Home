@@ -29,14 +29,23 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Face
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.LocationOn
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.BatteryChargingFull
+import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.RecordVoiceOver
+import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Wallpaper
+import com.aether.home.core.settings.ExperienceLevel
+import com.aether.home.ui.components.AetherCard
+import com.aether.home.ui.components.LevelSelector
+import com.aether.home.ui.components.NoteRow
+import com.aether.home.ui.theme.Spacing
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -76,31 +85,34 @@ import com.aether.home.ui.theme.AetherColors
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-private enum class SettingsSection(val label: String, val icon: ImageVector) {
-    ENERGY("Energie", Icons.Default.Settings),
-    ASSISTANT("Assistent & Wake-Word", Icons.Default.Face),
-    VOICE("Stimme", Icons.Default.PlayArrow),
-    SCREENSAVER("Bildschirmschoner", Icons.Default.Star),
-    CONTENT("Standort & Inhalte", Icons.Default.LocationOn),
-    PERMISSIONS("Berechtigungen", Icons.Default.Lock),
-    ABOUT("Rechtliches & Info", Icons.Default.Info),
+private enum class SettingsSection(val label: String, val subtitle: String, val icon: ImageVector) {
+    CONTROL("Bedienung", "Umfang, Detailgrad, Automatisierung", Icons.Rounded.Tune),
+    VOICE("Stimme", "Stimmpakete, Tempo, Vorlesen", Icons.Rounded.RecordVoiceOver),
+    ASSISTANT("Wake-Word", "Aktivierungswort & Aussprache", Icons.Rounded.Mic),
+    CONNECTORS("Konnektoren", "Store, Updates, Quellen", Icons.Rounded.Extension),
+    ENERGY("Energie", "Leistung, Ausgewogen, Akku sparen", Icons.Rounded.BatteryChargingFull),
+    SCREENSAVER("Bildschirmschoner", "Karten & Wartezeit", Icons.Rounded.Wallpaper),
+    CONTENT("Standort & Inhalte", "Wetter-Ort, Nachrichten", Icons.Rounded.LocationOn),
+    UPDATES("App-Updates", "Version & Auto-Update", Icons.Rounded.SystemUpdate),
+    PERMISSIONS("Berechtigungen", "Freigaben verwalten", Icons.Rounded.Security),
+    ABOUT("Rechtliches & Info", "Datenschutz, Version", Icons.Rounded.Info),
 }
 
 /** Einstellungen im Querformat: Navigation links, Inhalt rechts. */
 @Composable
-fun SettingsScreen(onBack: () -> Unit, onOpenLegal: () -> Unit) {
+fun SettingsScreen(onBack: () -> Unit, onOpenLegal: () -> Unit, onOpenStore: () -> Unit) {
     BackHandler(onBack = onBack)
-    var section by rememberSaveable { mutableStateOf(SettingsSection.ENERGY) }
+    var section by rememberSaveable { mutableStateOf(SettingsSection.CONTROL) }
 
-    Row(Modifier.fillMaxSize().padding(16.dp)) {
-        Column(Modifier.width(250.dp).fillMaxHeight().verticalScroll(rememberScrollState())) {
+    Row(Modifier.fillMaxSize().padding(Spacing.l)) {
+        Column(Modifier.width(272.dp).fillMaxHeight().verticalScroll(rememberScrollState())) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Zurück", tint = Color.White)
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Zurück", tint = Color.White)
                 }
-                Text("Einstellungen", style = MaterialTheme.typography.titleLarge)
+                Text("Einstellungen", style = MaterialTheme.typography.headlineSmall)
             }
-            Spacer(Modifier.size(8.dp))
+            Spacer(Modifier.size(Spacing.m))
             SettingsSection.entries.forEach { s ->
                 val selected = s == section
                 Row(
@@ -108,26 +120,33 @@ fun SettingsScreen(onBack: () -> Unit, onOpenLegal: () -> Unit) {
                         .fillMaxWidth()
                         .padding(vertical = 2.dp)
                         .clip(RoundedCornerShape(14.dp))
-                        .background(if (selected) AetherColors.Accent.copy(alpha = 0.16f) else Color.Transparent)
+                        .background(if (selected) AetherColors.SurfaceHigh else Color.Transparent)
                         .clickable { section = s }
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(s.icon, null, tint = if (selected) AetherColors.Accent else AetherColors.TextDim, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(12.dp))
-                    Text(s.label, color = if (selected) AetherColors.Text else AetherColors.TextDim)
+                    com.aether.home.ui.components.IconBadge(s.icon, size = 34.dp, tint = if (selected) AetherColors.Accent else AetherColors.TextDim)
+                    Spacer(Modifier.width(Spacing.m))
+                    Column {
+                        Text(s.label, style = MaterialTheme.typography.titleSmall, color = if (selected) AetherColors.Text else AetherColors.TextDim)
+                        Text(s.subtitle, style = MaterialTheme.typography.labelSmall, color = AetherColors.TextFaint, maxLines = 1)
+                    }
                 }
             }
         }
-        Spacer(Modifier.width(16.dp))
-        Surface(Modifier.weight(1f).fillMaxHeight(), shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface) {
+        Spacer(Modifier.width(Spacing.l))
+        Surface(Modifier.weight(1f).fillMaxHeight(), shape = RoundedCornerShape(24.dp), color = AetherColors.Background) {
             key(section) {
                 Column(
-                    Modifier.verticalScroll(rememberScrollState()).padding(24.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    Modifier.verticalScroll(rememberScrollState()).padding(horizontal = Spacing.xl, vertical = Spacing.l),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.m),
                 ) {
-                    Text(section.label, style = MaterialTheme.typography.headlineSmall)
+                    Text(section.label, style = MaterialTheme.typography.headlineMedium)
+                    Text(section.subtitle, style = MaterialTheme.typography.bodyMedium, color = AetherColors.TextDim)
                     when (section) {
+                        SettingsSection.CONTROL -> ControlSection()
+                        SettingsSection.CONNECTORS -> ConnectorSection(onOpenStore)
+                        SettingsSection.UPDATES -> AppUpdateSection()
                         SettingsSection.ENERGY -> EnergySection()
                         SettingsSection.ASSISTANT -> AssistantSettingsSection()
                         SettingsSection.VOICE -> VoiceSection()
@@ -164,13 +183,13 @@ internal fun SettingRow(title: String, subtitle: String? = null, trailing: @Comp
 @Composable
 internal fun InfoTable(rows: List<Pair<String, String>>) {
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(AetherColors.SurfaceHigh).padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(AetherColors.Surface).padding(Spacing.l),
+        verticalArrangement = Arrangement.spacedBy(Spacing.s),
     ) {
         rows.forEach { (k, v) ->
             Row {
-                Text(k, color = AetherColors.TextDim, modifier = Modifier.weight(1f))
-                Text(v)
+                Text(k, color = AetherColors.TextDim, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                Text(v, style = MaterialTheme.typography.bodyMedium)
             }
         }
     }
@@ -198,7 +217,7 @@ private fun EnergySection() {
             )
         }
     }
-    InfoTable(
+    if (settings.experienceLevel.shows(ExperienceLevel.ADVANCED)) InfoTable(
         listOf(
             "Aktiver Modus" to profile.mode.label,
             "Animationen" to if (profile.animationsEnabled) "an (${(profile.animationScale * 100).roundToInt()} %)" else "aus",
@@ -216,22 +235,27 @@ private fun EnergySection() {
 private fun ScreensaverSection() {
     val c = LocalAppContainer.current
     val profile = LocalPowerProfile.current
+    val settings = rememberSettings()
+    val delays = listOf(0, 1, 2, 5, 10, 30)
+    AetherCard(title = "Wartezeit bis zum Bildschirmschoner") {
+        LevelSelector(
+            delays, settings.screensaverDelayMin.takeIf { it in delays } ?: 0,
+            { if (it == 0) "Automatisch" else "$it min" },
+            { v -> c.appScope.launch { c.settings.setScreensaverDelay(v) } },
+            description = { if (it == 0) "Richtet sich nach dem Energiemodus (aktuell ${profile.idleTimeoutMs / 1000} s)." else "Startet nach $it Minute(n) ohne Berührung." },
+        )
+    }
     Text(
-        "Startet nach ${profile.idleTimeoutMs / 1000} s ohne Berührung und wechselt alle ${profile.screensaverRotationMs / 1000} s die Karte. " +
-            "Jeder Durchlauf mischt die Reihenfolge neu und variiert Layout, Akzentfarbe und Position leicht.",
+        "Wechselt alle ${profile.screensaverRotationMs / 1000} s die Karte. Jeder Durchlauf mischt die Reihenfolge neu und variiert Layout, Akzentfarbe und Position leicht.",
         color = AetherColors.TextDim,
     )
     Button(onClick = { c.idle.showScreensaverNow() }) { Text("Jetzt starten") }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         ScreensaverTab.entries.forEach { tab ->
-            Text(
-                tab.title + if (tab.requiresNetwork) " 🌐" else "",
-                style = MaterialTheme.typography.labelLarge,
-                modifier = Modifier.clip(RoundedCornerShape(50)).background(AetherColors.SurfaceHigh).padding(horizontal = 12.dp, vertical = 6.dp),
-            )
+            com.aether.home.ui.components.StatusPill(tab.title, icon = if (tab.requiresNetwork) Icons.Rounded.Public else null, color = AetherColors.Text)
         }
     }
-    Text("🌐 = benötigt Online-Daten (wird offline übersprungen, solange nichts zwischengespeichert ist)", style = MaterialTheme.typography.bodySmall, color = AetherColors.TextDim)
+    NoteRow("Karten mit Globus-Symbol benötigen Online-Daten und werden offline übersprungen, solange nichts zwischengespeichert ist.", Icons.Rounded.Public)
 }
 
 private data class Place(val name: String, val lat: Double, val lon: Double)
@@ -291,6 +315,7 @@ private fun ContentSection() {
     locationMessage?.let { Text(it, color = AetherColors.TextDim) }
     weather.error?.let { Text("Wetter: ${it.userMessage()}", color = AetherColors.Warn) }
 
+    if (!settings.experienceLevel.shows(ExperienceLevel.STANDARD)) return
     Spacer(Modifier.size(6.dp))
     Text("Nachrichtenquelle (RSS/Atom, nur HTTPS)", style = MaterialTheme.typography.titleMedium)
     OutlinedTextField(value = feed, onValueChange = { feed = it.trim() }, singleLine = true, modifier = Modifier.fillMaxWidth())

@@ -1,0 +1,289 @@
+{
+  "schemaVersion": 1,
+  "generated": "2026-12-10",
+  "connectors": [
+    {
+      "id": "aether.apps",
+      "name": "App-Starter & Dashboard",
+      "version": "1.0.0",
+      "versionCode": 1,
+      "category": "system",
+      "description": "Für den Dashboard-Betrieb auf dem Zweitgerät: Apps als Fenster oder mit Bild-im-Bild-Dashboard starten. Optional erkennt die Kamera lokal, ob jemand im Raum ist – sonst geht es zurück zum Dashboard in den Ruhemodus.",
+      "icon": "apps",
+      "tags": [
+        "apps",
+        "starten",
+        "dashboard",
+        "echo show",
+        "bild im bild",
+        "fenster",
+        "kamera",
+        "anwesenheit",
+        "ruhemodus",
+        "system"
+      ],
+      "manifest": "connectors/apps/manifest.json",
+      "sha256": "e24726df9059f67922b8c7a8c5f3fe3c2d00552a15726469c2b36665e9bc650e",
+      "minAppVersionCode": 0,
+      "actions": [
+        "App starten",
+        "App als Fenster starten",
+        "Zurück zum Dashboard",
+        "Anwesenheitserkennung an",
+        "Anwesenheitserkennung aus",
+        "Ruhemodus"
+      ]
+    },
+    {
+      "id": "aether.calendar",
+      "name": "Kalender",
+      "version": "1.0.0",
+      "versionCode": 1,
+      "category": "organization",
+      "description": "Termine abrufen und neue Termine im Gerätekalender planen.",
+      "icon": "event",
+      "tags": [
+        "kalender",
+        "termin",
+        "termine",
+        "planen",
+        "erinnerung",
+        "organisation",
+        "woche"
+      ],
+      "manifest": "connectors/calendar/manifest.json",
+      "sha256": "17470b6714623e6b541b496100c74a7133b0aecb22acbc3af641497bb2ea5ec4",
+      "minAppVersionCode": 0,
+      "actions": [
+        "Termine heute",
+        "Nächste Termine",
+        "Termin planen"
+      ]
+    },
+    {
+      "id": "aether.email",
+      "name": "E-Mail",
+      "version": "1.0.0",
+      "versionCode": 1,
+      "category": "organization",
+      "description": "E-Mails verfassen – auch mit Anhängen wie Fotos, PDFs oder Präsentationen – und in deiner Mail-App senden.",
+      "icon": "mail",
+      "tags": [
+        "email",
+        "e-mail",
+        "mail",
+        "post",
+        "anhang",
+        "praesentation",
+        "bilder",
+        "senden",
+        "schreiben"
+      ],
+      "manifest": "connectors/email/manifest.json",
+      "sha256": "3aefa5c52c5ab4b9534c34d19b710c872f57587e32cbca5be0d939517de339e2",
+      "minAppVersionCode": 0,
+      "actions": [
+        "E-Mail schreiben",
+        "Fotos per E-Mail senden"
+      ]
+    },
+    {
+      "id": "aether.heating",
+      "name": "Heizung",
+      "version": "1.0.0",
+      "versionCode": 1,
+      "category": "smart_home",
+      "description": "Heizung und Thermostate über Home Assistant steuern: Temperatur, an/aus, Status.",
+      "icon": "thermostat",
+      "tags": [
+        "heizung",
+        "thermostat",
+        "temperatur",
+        "waerme",
+        "klima",
+        "smart home",
+        "home assistant",
+        "grad"
+      ],
+      "manifest": "connectors/heating/manifest.json",
+      "sha256": "cb8f180ae1a1d83a59af2cb1f9753c9425c090762b02bccb0c82dd8ce972418b",
+      "minAppVersionCode": 0,
+      "actions": [
+        "Temperatur einstellen",
+        "Heizung an",
+        "Heizung aus",
+        "Raumtemperatur abfragen"
+      ]
+    },
+    {
+      "id": "aether.images",
+      "name": "Lokale Bildersuche",
+      "version": "1.0.0",
+      "versionCode": 1,
+      "category": "media",
+      "description": "Findet Fotos auf dem Gerät nach Motiven wie „Katze“ oder „Strand“ – die Analyse läuft komplett lokal.",
+      "icon": "image_search",
+      "tags": [
+        "bilder",
+        "fotos",
+        "galerie",
+        "suche",
+        "motiv",
+        "katze",
+        "hund",
+        "lokal",
+        "datenschutz",
+        "medien"
+      ],
+      "manifest": "connectors/images/manifest.json",
+      "sha256": "55b6c7635c78f9755b033bd9cbc2060ed54824034d41c4a669a07f1e69b0fc28",
+      "minAppVersionCode": 0,
+      "actions": [
+        "Fotos suchen",
+        "Fotos analysieren"
+      ]
+    },
+    {
+      "id": "aether.lights",
+      "name": "Licht",
+      "version": "1.0.0",
+      "versionCode": 1,
+      "category": "smart_home",
+      "description": "Lichter über Home Assistant schalten und dimmen – direkt im Heimnetz.",
+      "icon": "lightbulb",
+      "tags": [
+        "licht",
+        "lampe",
+        "beleuchtung",
+        "smart home",
+        "home assistant",
+        "dimmen",
+        "hue"
+      ],
+      "manifest": "connectors/lights/manifest.json",
+      "sha256": "fcf60b95be9c90d5c54e45afe8d66c153915cf9e27b3d474861d93e14d49bb26",
+      "minAppVersionCode": 0,
+      "actions": [
+        "Licht an",
+        "Licht aus",
+        "Helligkeit einstellen",
+        "Status abfragen"
+      ]
+    },
+    {
+      "id": "aether.messenger",
+      "name": "Messenger",
+      "version": "1.0.0",
+      "versionCode": 1,
+      "category": "communication",
+      "description": "Nachrichten für Messenger, Telegram, Signal, Threema oder SMS vorbereiten.",
+      "icon": "forum",
+      "tags": [
+        "nachrichten",
+        "nachricht",
+        "chat",
+        "messenger",
+        "facebook",
+        "telegram",
+        "signal",
+        "threema",
+        "sms",
+        "schreiben",
+        "senden"
+      ],
+      "manifest": "connectors/messenger/manifest.json",
+      "sha256": "b19cbc594957f2ebe7fb33e0ef38beecd935df1c696ad8afad1e1eb079cef1e2",
+      "minAppVersionCode": 0,
+      "actions": [
+        "Nachricht vorbereiten",
+        "SMS an Kontakt",
+        "Messenger öffnen"
+      ]
+    },
+    {
+      "id": "aether.music",
+      "name": "Musik-Player",
+      "version": "1.0.0",
+      "versionCode": 1,
+      "category": "media",
+      "description": "Wiedergabe steuern: Play/Pause, Titel wechseln, Lautstärke und Musik suchen.",
+      "icon": "music",
+      "tags": [
+        "musik",
+        "player",
+        "wiedergabe",
+        "spotify",
+        "lied",
+        "song",
+        "lautstaerke",
+        "medien",
+        "audio"
+      ],
+      "manifest": "connectors/music/manifest.json",
+      "sha256": "5d6e97fac713342bc09dab29abe7726667a27c2065f0db1148593aa7b57a0a18",
+      "minAppVersionCode": 0,
+      "actions": [
+        "Play / Pause",
+        "Nächster Titel",
+        "Vorheriger Titel",
+        "Lauter",
+        "Leiser",
+        "Musik suchen & abspielen",
+        "Musik-App öffnen"
+      ]
+    },
+    {
+      "id": "aether.weather",
+      "name": "Wetter",
+      "version": "1.0.0",
+      "versionCode": 1,
+      "category": "organization",
+      "description": "Aktuelles Wetter und Vorhersage über Open-Meteo – ohne Konto, ohne Tracking.",
+      "icon": "partly_cloudy",
+      "tags": [
+        "wetter",
+        "vorhersage",
+        "temperatur",
+        "regen",
+        "sonne",
+        "wind",
+        "klima"
+      ],
+      "manifest": "connectors/weather/manifest.json",
+      "sha256": "c3ea5fb74e6ece4652ed80e89710e9166d5879abb3924e649d347ca653390f6b",
+      "minAppVersionCode": 0,
+      "actions": [
+        "Aktuelles Wetter",
+        "Vorhersage",
+        "Wetter an einem Ort"
+      ]
+    },
+    {
+      "id": "aether.whatsapp",
+      "name": "WhatsApp",
+      "version": "1.0.0",
+      "versionCode": 1,
+      "category": "communication",
+      "description": "Bereitet WhatsApp-Nachrichten an Kontakte vor und öffnet den Chat – du sendest mit einem Tipp.",
+      "icon": "chat",
+      "tags": [
+        "nachrichten",
+        "nachricht",
+        "chat",
+        "messenger",
+        "whatsapp",
+        "schreiben",
+        "senden",
+        "kontakt"
+      ],
+      "manifest": "connectors/whatsapp/manifest.json",
+      "sha256": "eb98379b4b6f6c24de0ca53f0030ebde8b0a99d0a214edcde071907e58d615e0",
+      "minAppVersionCode": 0,
+      "actions": [
+        "Nachricht an Kontakt",
+        "Text teilen (Chat wählen)",
+        "WhatsApp öffnen"
+      ]
+    }
+  ]
+}

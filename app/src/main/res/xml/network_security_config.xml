@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Standard: nur verschlüsselte Verbindungen (HTTPS).
+    Ausnahme: Smart-Home-Konnektoren dürfen Geräte im HEIMNETZ per http erreichen (z. B. Home Assistant
+    unter http://192.168.1.20:8123). Android kann private IP-Bereiche hier nicht als Muster freigeben,
+    deshalb ist Klartext auf Plattform-Ebene erlaubt – die App selbst lässt http ausschließlich zu
+    lokalen Adressen zu (siehe HttpClient.isLocalAddress) und alles andere nur über HTTPS.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

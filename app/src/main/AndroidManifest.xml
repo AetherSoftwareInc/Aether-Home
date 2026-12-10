@@ -5,17 +5,34 @@
     <!-- Install-Zeit-Berechtigungen (werden automatisch erteilt) -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
 
-    <!-- Laufzeit-Berechtigungen – werden kontextbezogen angefragt, siehe PermissionsSection.kt -->
+    <!-- Laufzeit-Berechtigungen – ALLE optional, werden erst angefragt, wenn eine Funktion sie braucht.
+         Übersicht & Verwaltung: Einstellungen → Berechtigungen (PermissionsSection.kt) -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.CAMERA" />                 <!-- Anwesenheitserkennung (lokal) -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />          <!-- Kalender-Konnektor: Termine lesen -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />          <!-- Namen -> Nummer/Adresse -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />      <!-- Lokale Bildersuche (Android 13+) -->
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />                                             <!-- Lokale Bildersuche (bis Android 12) -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />     <!-- Hinweis während Kamera-Erkennung -->
+    <!-- Spezial-Freigaben (in den Android-Einstellungen): -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" /> <!-- Auto-Update der App -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />     <!-- Dashboard nach Abwesenheit nach vorne holen -->
 
-    <!-- Querformat ist Pflicht; Mikrofon ist optional (App läuft auch ohne Sprachsteuerung). -->
+    <!-- Querformat ist Pflicht; alles andere ist optional. -->
     <uses-feature android:name="android.hardware.screen.landscape" android:required="true" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <uses-feature android:name="android.hardware.location" android:required="false" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.front" android:required="false" />
 
-    <!-- Paket-Sichtbarkeit (Android 11+), damit Spracherkenner & TTS-Engines gefunden werden. -->
+    <!-- Paket-Sichtbarkeit (Android 11+): nur was die Konnektoren wirklich brauchen. -->
     <queries>
         <intent>
             <action android:name="android.speech.RecognitionService" />
@@ -23,6 +40,40 @@
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />
         </intent>
+        <!-- App-Starter: Liste der startbaren Apps -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.SEND" />
+            <data android:mimeType="*/*" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.SENDTO" />
+            <data android:scheme="smsto" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.SENDTO" />
+            <data android:scheme="mailto" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="https" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.INSERT" />
+            <data android:mimeType="vnd.android.cursor.dir/event" />
+        </intent>
+        <intent>
+            <action android:name="android.media.action.MEDIA_PLAY_FROM_SEARCH" />
+        </intent>
+        <package android:name="com.whatsapp" />
+        <package android:name="com.whatsapp.w4b" />
+        <package android:name="com.facebook.orca" />
+        <package android:name="org.telegram.messenger" />
+        <package android:name="org.thoughtcrime.securesms" />
+        <package android:name="ch.threema.app" />
     </queries>
 
     <application
@@ -31,6 +82,7 @@
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:supportsRtl="true"
         android:theme="@style/Theme.AetherHome"
         tools:targetApi="31">
@@ -40,8 +92,9 @@
             - sensorLandscape: Querformat, beide Richtungen (180° drehen erlaubt), nie Hochformat.
             - configChanges: keine Activity-Neuerstellung bei Größen-/Orientierungswechsel
               (Compose reagiert selbst) -> keine Ruckler, kein Neuladen von Modellen.
-            - resizeableActivity=false: kein Split-Screen auf Phones (auf Tablets ab API 31 ggf. ignoriert,
-              dafür greift Ebene 3: LandscapeOnly-Composable).
+            - resizeableActivity=true: nötig für Bild-im-Bild (Mini-Dashboard); Hochformat-Fenster fängt
+              Ebene 3 ab (LandscapeOnly-Composable).
+            - supportsPictureInPicture: Mini-Dashboard, während eine gestartete App im Vordergrund läuft.
             Ebene 2: MainActivity setzt requestedOrientation zusätzlich zur Laufzeit.
         -->
         <activity
@@ -49,8 +102,9 @@
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|density|uiMode"
             android:exported="true"
             android:launchMode="singleTask"
-            android:resizeableActivity="false"
+            android:resizeableActivity="true"
             android:screenOrientation="sensorLandscape"
+            android:supportsPictureInPicture="true"
             android:windowSoftInputMode="adjustResize"
             tools:ignore="DiscouragedApi,LockedOrientationActivity">
 
@@ -65,5 +119,16 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Anwesenheitserkennung: läuft nur, wenn im App-Starter-Konnektor eingeschaltet. -->
+        <service
+            android:name=".presence.PresenceService"
+            android:exported="false"
+            android:foregroundServiceType="camera" />
+
+        <!-- Ergebnis der Update-Installation (PackageInstaller). -->
+        <receiver
+            android:name=".update.InstallResultReceiver"
+            android:exported="false" />
     </application>
 </manifest>

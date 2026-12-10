@@ -8,8 +8,23 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.roundToInt
 
-data class ChatMessage(val id: Long, val role: Role, val text: String) {
+data class ChatMessage(
+    val id: Long,
+    val role: Role,
+    val text: String,
+    /** Zusätzliche Zeilen (Termine, Vorhersage …) – als Liste dargestellt. */
+    val lines: List<String> = emptyList(),
+    /** Gefundene Fotos (lokale Bildersuche). */
+    val images: List<com.aether.home.media.ImageHit> = emptyList(),
+    /** Optionaler Knopf unter der Nachricht (z. B. „Einrichten“). */
+    val action: ChatAction? = null,
+) {
     enum class Role { USER, AETHER, NOTICE }
+}
+
+/** Knopf unter einer Chat-Nachricht. */
+data class ChatAction(val label: String, val kind: Kind, val target: String = "") {
+    enum class Kind { OPEN_CONNECTOR, OPEN_STORE, GRANT_PERMISSION }
 }
 
 /**
@@ -28,9 +43,13 @@ interface AssistantBrain {
 }
 
 /** Regelbasierter Platzhalter, damit die App ohne Modell sinnvoll antwortet. */
-class LocalRulesBrain(private val weather: WeatherRepository) : AssistantBrain {
+class LocalRulesBrain(
+    private val weather: WeatherRepository,
+    private val detail: () -> com.aether.home.core.settings.DetailLevel = { com.aether.home.core.settings.DetailLevel.BALANCED },
+) : AssistantBrain {
 
     override suspend fun reply(prompt: String, history: List<ChatMessage>): String {
+        val brief = detail() == com.aether.home.core.settings.DetailLevel.BRIEF
         val p = prompt.lowercase(Locale.GERMAN)
         return when {
             "wie spät" in p || "uhrzeit" in p || p.startsWith("uhr") ->
@@ -39,11 +58,12 @@ class LocalRulesBrain(private val weather: WeatherRepository) : AssistantBrain {
                 "Heute ist ${LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, d. MMMM yyyy", Locale.GERMAN))}."
             "wetter" in p || "temperatur" in p -> weather.state.value.data?.let { w ->
                 val look = WeatherCodes.describe(w.code)
+                if (brief) "${w.temperatureC.roundToInt()} Grad, ${look.text.lowercase(Locale.GERMAN)}." else
                 "In ${w.place} sind es gerade ${w.temperatureC.roundToInt()} Grad, ${look.text.lowercase(Locale.GERMAN)}. " +
                     "Gefühlt ${w.apparentC.roundToInt()} Grad."
             } ?: "Ich habe gerade keine Wetterdaten – bitte prüfe die Internetverbindung."
             p.startsWith("hallo") || p.startsWith("hi") || p.startsWith("guten") ->
-                "Hallo! Ich bin Aether. Frag mich nach Uhrzeit, Datum oder Wetter."
+                "Hallo! Ich bin Aether. Frag mich nach Uhrzeit, Wetter oder Terminen – oder sag z. B. „Licht im Wohnzimmer an“. Weitere Fähigkeiten gibt es im Konnektoren-Store."
             "danke" in p -> "Gern geschehen!"
             else -> "Dafür ist noch kein KI-Modell verbunden. (Platzhalter: AssistantBrain mit lokalem LLM oder Online-API verbinden.)"
         }

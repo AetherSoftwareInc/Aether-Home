@@ -5,7 +5,11 @@ enum class VoiceEngineType { SYSTEM, PIPER_VITS }
 
 data class VoicePackFile(val name: String, val url: String, val sha256: String?)
 
-/** Beschreibung eines herunterladbaren Stimmpakets (aus assets/voices/catalog.json). */
+/**
+ * Beschreibung eines herunterladbaren Stimmpakets (aus assets/voices/catalog.json).
+ * Neuronale Stimmen kommen als ein Archiv ([archiveUrl], .tar.bz2) mit Modell (.onnx),
+ * tokens.txt und espeak-ng-data – genau das Format, das sherpa-onnx erwartet.
+ */
 data class VoicePack(
     val id: String,
     val displayName: String,
@@ -14,7 +18,10 @@ data class VoicePack(
     val quality: String,
     val sizeBytes: Long,
     val license: String,
-    val files: List<VoicePackFile>,
+    val files: List<VoicePackFile> = emptyList(),
+    val archiveUrl: String? = null,
+    val archiveSha256: String? = null,
+    val description: String = "",
 )
 
 /**

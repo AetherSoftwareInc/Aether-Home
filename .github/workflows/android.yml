@@ -4,11 +4,18 @@ on:
   push:
   pull_request:
 
+permissions:
+  contents: write   # für die GitHub-Release (APK-Download + Auto-Update-Quelle)
+
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
+      - name: Versionsnummer festlegen
+        run: |
+          echo "VERSION_CODE=$((100 + ${{ github.run_number }}))" >> "$GITHUB_ENV"
+          echo "VERSION_NAME=0.2.${{ github.run_number }}" >> "$GITHUB_ENV"
       # Das Repo nutzt SHA-256-Objekte; actions/checkout unterstuetzt das nicht,
       # ein normales git clone erkennt das Format automatisch.
       - name: Checkout (SHA-256-Repo)
@@ -22,10 +29,69 @@ jobs:
           distribution: temurin
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
-      - name: Unit-Tests (core) & Debug-APK bauen
-        run: ./gradlew :core:test :app:assembleDebug --no-daemon --stacktrace
-      - uses: actions/upload-artifact@v4
-        if: success()
+
+      # Gleicher Test-Schlüssel für alle CI-Builds -> installierte Test-APKs lassen sich per Auto-Update aktualisieren.
+      - name: Test-Signaturschlüssel wiederverwenden
+        uses: actions/cache@v4
         with:
-          name: aether-home-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          path: ~/.android/debug.keystore
+          key: aether-debug-keystore-v1
+
+      - name: Quellen prüfen (Stimmpakete, Bildmodell – nur Hinweis)
+        continue-on-error: true
+        run: |
+          python3 - <<'EOF'
+          import json, urllib.request
+          urls = [p["archiveUrl"] for p in json.load(open("app/src/main/assets/voices/catalog.json"))["packs"] if p.get("archiveUrl")]
+          urls.append("https://storage.googleapis.com/download.tensorflow.org/models/tflite/mobilenet_v1_1.0_224_quant_and_labels.zip")
+          for u in urls:
+              try:
+                  r = urllib.request.urlopen(urllib.request.Request(u, method="HEAD"), timeout=20)
+                  print("OK ", r.status, u)
+              except Exception as e:
+                  print("::warning::Nicht erreichbar:", u, e)
+          EOF
+
+      - name: Tests & APKs bauen (Test-APK + unsignierte Release-APK)
+        run: |
+          ./gradlew :core:test :app:assembleDebug :app:assembleRelease \
+            -Paether.versionCode=$VERSION_CODE -Paether.versionName=$VERSION_NAME \
+            --no-daemon --stacktrace 2>&1 | tee build.log
+          grep -E "sherpa-onnx|WARNUNG" build.log || true
+
+      - name: APKs einsammeln
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk "dist/aether-home-$VERSION_NAME.apk"
+          cp app/build/outputs/apk/release/app-release-unsigned.apk "dist/aether-home-$VERSION_NAME-release-unsigned.apk"
+          APK="aether-home-$VERSION_NAME.apk"
+          SHA=$(sha256sum "dist/$APK" | cut -d' ' -f1)
+          SIZE=$(stat -c%s "dist/$APK")
+          cat > dist/update.json <<EOF
+          {"versionCode": $VERSION_CODE, "versionName": "$VERSION_NAME", "apk": "$APK", "sha256": "$SHA",
+           "sizeBytes": $SIZE, "minSdk": 26, "signing": "test",
+           "notes": ["Konnektoren-Store mit 10 Konnektoren", "Stimmpaket-Fix", "Feinere Einstellungsstufen", "Neues Design mit echten Icons"]}
+          EOF
+          ls -la dist
+          cat dist/update.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aether-home-${{ env.VERSION_NAME }}
+          path: dist/*
+
+      - name: GitHub-Release veröffentlichen
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v$VERSION_NAME"
+          cat > notes.md <<EOF
+          **Aether Home $VERSION_NAME** (Build $VERSION_CODE, Branch \`${GITHUB_REF_NAME}\`)
+
+          - **aether-home-$VERSION_NAME.apk** – installierbar (mit Test-Schlüssel signiert). Diese Datei aufs Gerät laden und öffnen.
+          - **aether-home-$VERSION_NAME-release-unsigned.apk** – unsignierte Release-Variante (zum späteren Signieren mit eigenem Schlüssel; so nicht installierbar).
+          - **update.json** – Versionsinfo für den eingebauten Auto-Updater.
+          EOF
+          gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --title "Aether Home $VERSION_NAME" \
+            --notes-file notes.md --target "$GITHUB_SHA" --latest

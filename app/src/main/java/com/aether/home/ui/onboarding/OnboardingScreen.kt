@@ -1,5 +1,10 @@
 package com.aether.home.ui.onboarding
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.VerifiedUser
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
@@ -84,9 +89,9 @@ fun OnboardingScreen(isRevisit: Boolean, onAccept: () -> Unit, onClose: () -> Un
                     style = MaterialTheme.typography.titleLarge,
                 )
                 Spacer(Modifier.height(16.dp))
-                Highlight("🛡", "Kein Tracking, keine Werbung, kein Konto.")
-                Highlight("🧠", "Eingaben werden lokal auf Beleidigung, Hass & Spam geprüft.")
-                Highlight("🎙", "Mikrofon & Standort nur nach deiner Freigabe.")
+                Highlight(Icons.Rounded.Shield, "Kein Tracking, keine Werbung, kein Konto.")
+                Highlight(Icons.Rounded.VerifiedUser, "Eingaben werden lokal auf Beleidigung, Hass & Spam geprüft.")
+                Highlight(Icons.Rounded.Mic, "Mikrofon & Standort nur nach deiner Freigabe.")
             }
         }
 
@@ -130,9 +135,9 @@ fun OnboardingScreen(isRevisit: Boolean, onAccept: () -> Unit, onClose: () -> Un
 }
 
 @Composable
-private fun Highlight(emoji: String, text: String) {
+private fun Highlight(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String) {
     Row(Modifier.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(emoji, fontSize = 22.sp)
+        com.aether.home.ui.components.IconBadge(icon, size = 36.dp)
         Spacer(Modifier.width(12.dp))
         Text(text, style = MaterialTheme.typography.bodyLarge)
     }

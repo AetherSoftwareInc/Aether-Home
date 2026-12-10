@@ -4,66 +4,79 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
 import com.aether.home.core.tts.VoicePack
+import com.k2fsa.sherpa.onnx.OfflineTts
+import com.k2fsa.sherpa.onnx.OfflineTtsConfig
+import com.k2fsa.sherpa.onnx.OfflineTtsModelConfig
+import com.k2fsa.sherpa.onnx.OfflineTtsVitsModelConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
-import java.io.File
 import kotlin.math.max
 
 /**
- * Neuronale Offline-Stimme aus einem heruntergeladenen Stimmpaket (Piper/VITS, ~20–120 MB).
+ * Neuronale Offline-Stimme aus einem heruntergeladenen Stimmpaket (Piper/VITS).
  *
- * ┌─────────────────────────────────────────────────────────────────────────────┐
- * │ PLATZHALTER – externe Library: sherpa-onnx (Apache-2.0)                     │
- * │ https://github.com/k2-fsa/sherpa-onnx  → Android-AAR nach app/libs legen    │
- * │ und in app/build.gradle.kts einkommentieren.                                │
- * │ Benötigt pro Stimme: model.onnx + tokens.txt (+ gemeinsames espeak-ng-data). │
- * └─────────────────────────────────────────────────────────────────────────────┘
- *
- * Solange die Library fehlt, liefert [prepare] `false` und der [VoiceController]
- * nutzt automatisch die System-Stimme – die App bleibt voll funktionsfähig.
+ * Externe Bibliothek: sherpa-onnx (Apache-2.0) – wird beim Build automatisch eingebunden
+ * (siehe app/build.gradle.kts, Task „prepareSherpaOnnx“). Fehlt sie, liefert [prepare] `false`
+ * mit einer verständlichen [lastError]-Meldung und der [VoiceController] nutzt die System-Stimme.
  */
-class NeuralVoiceEngine(private val pack: VoicePack, private val modelDir: File) : VoiceEngine {
+class NeuralVoiceEngine(
+    private val pack: VoicePack,
+    private val files: InstalledVoice,
+    /** Bewusst wenige Threads: lässt CPU für andere KI-Aufgaben frei. */
+    private val threads: Int,
+) : VoiceEngine {
 
     override val id: String = pack.id
     private val player = PcmPlayer()
+    @Volatile private var tts: OfflineTts? = null
 
-    // private var tts: com.k2fsa.sherpa.onnx.OfflineTts? = null
+    var lastError: String? = null
+        private set
 
     override suspend fun prepare(): Boolean = withContext(Dispatchers.Default) {
-        val model = File(modelDir, "model.onnx")
-        if (!model.exists()) return@withContext false
-        /*
-        val config = OfflineTtsConfig(
-            model = OfflineTtsModelConfig(
-                vits = OfflineTtsVitsModelConfig(
-                    model = model.absolutePath,
-                    tokens = File(modelDir, "tokens.txt").absolutePath,
-                    dataDir = File(modelDir.parentFile, "espeak-ng-data").absolutePath,
+        if (tts != null) return@withContext true
+        try {
+            val config = OfflineTtsConfig(
+                model = OfflineTtsModelConfig(
+                    vits = OfflineTtsVitsModelConfig(
+                        model = files.model.absolutePath,
+                        tokens = files.tokens.absolutePath,
+                        dataDir = files.dataDir?.absolutePath ?: "",
+                    ),
+                    numThreads = threads,
+                    debug = false,
+                    provider = "cpu",
                 ),
-                numThreads = 2,          // bewusst wenig: lässt CPU für andere KI-Aufgaben frei
-                provider = "cpu",
-            ),
-        )
-        tts = OfflineTts(config = config)
-        return@withContext true
-        */
-        false
+            )
+            tts = OfflineTts(assetManager = null, config = config)
+            lastError = null
+            true
+        } catch (t: Throwable) {
+            // UnsatisfiedLinkError (Bibliothek fehlt), UnsupportedOperationException (Platzhalter-Build), defektes Modell …
+            lastError = when (t) {
+                is UnsatisfiedLinkError, is UnsupportedOperationException -> "Neuronale Sprach-Engine ist in diesem Build nicht enthalten"
+                is OutOfMemoryError -> "Zu wenig Arbeitsspeicher für diese Stimme – eine kleinere wählen"
+                else -> "Stimme konnte nicht geladen werden (${t.javaClass.simpleName})"
+            }
+            tts = null
+            false
+        }
     }
 
     override suspend fun speak(text: String, rate: Float) {
-        /*
-        val audio = withContext(Dispatchers.Default) { tts!!.generate(text = text, sid = 0, speed = rate) }
-        player.play(audio.samples, audio.sampleRate)
-        */
+        val engine = tts ?: return
+        val audio = withContext(Dispatchers.Default) { engine.generate(text = text, sid = 0, speed = rate) }
+        if (audio.samples.isNotEmpty()) player.play(audio.samples, audio.sampleRate)
     }
 
     override fun stop() = player.stop()
 
     override fun release() {
         player.stop()
-        // tts?.release(); tts = null
+        runCatching { tts?.release() }
+        tts = null
     }
 }
 
@@ -105,6 +118,9 @@ class PcmPlayer {
     }
 
     fun stop() {
-        runCatching { track?.pause(); track?.flush() }
+        runCatching {
+            track?.pause()
+            track?.flush()
+        }
     }
 }

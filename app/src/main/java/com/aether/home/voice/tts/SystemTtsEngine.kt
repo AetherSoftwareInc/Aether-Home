@@ -21,6 +21,9 @@ import kotlin.coroutines.resume
  * installierten deutschen Offline-Stimme (statt der oft robotischen Standardstimme).
  * Wird erst beim ersten Sprechen initialisiert (spart Startzeit & RAM).
  */
+/** Eine installierte Systemstimme (für die Auswahl in den Einstellungen). */
+data class SystemVoice(val name: String, val label: String, val quality: Int, val offline: Boolean)
+
 class SystemTtsEngine(context: Context) : VoiceEngine {
 
     override val id: String = SYSTEM_VOICE_ID
@@ -35,6 +38,17 @@ class SystemTtsEngine(context: Context) : VoiceEngine {
     var selectedVoiceName: String? = null
         private set
 
+    /** Gewünschte Systemstimme (null = automatisch die beste deutsche Offline-Stimme). */
+    @Volatile var preferredVoiceName: String? = null
+        set(value) {
+            if (field != value) {
+                field = value
+                voiceSelected = false
+            }
+        }
+
+    @Volatile var pitch: Float = 1.0f
+
     override suspend fun prepare(): Boolean = mutex.withLock {
         val deferred = ready ?: CompletableDeferred<Boolean>().also { d ->
             ready = d
@@ -44,16 +58,41 @@ class SystemTtsEngine(context: Context) : VoiceEngine {
         }
         val ok = withTimeoutOrNull(5_000) { deferred.await() } ?: false
         if (ok && !voiceSelected) {
-            selectBestGermanVoice()
+            selectVoice()
             voiceSelected = true
         }
         ok
     }
 
-    private fun selectBestGermanVoice() {
+    /** Alle deutschen Stimmen der installierten TTS-Engine, beste zuerst. */
+    suspend fun availableVoices(): List<SystemVoice> {
+        if (!prepare()) return emptyList()
+        val engine = tts ?: return emptyList()
+        return runCatching { engine.voices }.getOrNull().orEmpty()
+            .filter { it.locale.language == "de" && TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in it.features }
+            .sortedWith(compareByDescending<android.speech.tts.Voice> { !it.isNetworkConnectionRequired }.thenByDescending { it.quality })
+            .mapIndexed { i, v ->
+                val region = v.locale.displayCountry.ifBlank { "Deutsch" }
+                val q = when {
+                    v.quality >= 400 -> "sehr hoch"
+                    v.quality >= 300 -> "hoch"
+                    v.quality >= 200 -> "normal"
+                    else -> "einfach"
+                }
+                SystemVoice(v.name, "Stimme ${i + 1} · $region · Qualität $q", v.quality, !v.isNetworkConnectionRequired)
+            }
+    }
+
+    private fun selectVoice() {
         val engine = tts ?: return
         engine.language = Locale.GERMANY
-        val best = runCatching { engine.voices }.getOrNull().orEmpty()
+        val all = runCatching { engine.voices }.getOrNull().orEmpty()
+        all.firstOrNull { it.name == preferredVoiceName }?.let {
+            engine.voice = it
+            selectedVoiceName = it.name
+            return
+        }
+        val best = all
             .filter { v ->
                 v.locale.language == "de" &&
                     !v.isNetworkConnectionRequired &&
@@ -83,7 +122,12 @@ class SystemTtsEngine(context: Context) : VoiceEngine {
                 override fun onError(id: String?, errorCode: Int) = finish(id)
                 override fun onStop(id: String?, interrupted: Boolean) = finish(id)
             })
+            if (!voiceSelected) {
+                selectVoice()
+                voiceSelected = true
+            }
             engine.setSpeechRate(rate)
+            engine.setPitch(pitch)
             if (engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId) != TextToSpeech.SUCCESS) {
                 finish(utteranceId)
             }

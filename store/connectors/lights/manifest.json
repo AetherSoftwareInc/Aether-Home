@@ -1,0 +1,198 @@
+{
+  "schemaVersion": 1,
+  "id": "aether.lights",
+  "name": "Licht",
+  "version": "1.0.0",
+  "versionCode": 1,
+  "category": "smart_home",
+  "icon": "lightbulb",
+  "author": "Aether Home",
+  "description": "Lichter über Home Assistant schalten und dimmen – direkt im Heimnetz.",
+  "tags": [
+    "licht",
+    "lampe",
+    "beleuchtung",
+    "smart home",
+    "home assistant",
+    "dimmen",
+    "hue"
+  ],
+  "network": {
+    "allowUserHost": true,
+    "allowLocalNetwork": true
+  },
+  "settings": [
+    {
+      "key": "base_url",
+      "label": "Home-Assistant-Adresse",
+      "type": "url",
+      "required": true,
+      "default": "http://homeassistant.local:8123",
+      "description": "Lokale Adresse deines Home Assistant (http nur im Heimnetz, sonst https)."
+    },
+    {
+      "key": "token",
+      "label": "Zugriffstoken",
+      "type": "secret",
+      "required": true,
+      "description": "Home Assistant → Profil → Langlebige Zugriffstoken. Bleibt nur auf diesem Gerät."
+    },
+    {
+      "key": "entity",
+      "label": "Standard-Gerät",
+      "type": "text",
+      "default": "light.wohnzimmer",
+      "description": "Entity-ID, die ohne Raumangabe gesteuert wird.",
+      "minLevel": 1
+    },
+    {
+      "key": "rooms",
+      "label": "Räume",
+      "type": "text",
+      "default": "wohnzimmer=light.wohnzimmer, küche=light.kueche",
+      "description": "Zuordnung Raum = Entity, durch Komma getrennt.",
+      "minLevel": 2
+    }
+  ],
+  "actions": [
+    {
+      "id": "on",
+      "title": "Licht an",
+      "icon": "lightbulb",
+      "risk": "medium",
+      "utterances": [
+        "(mach|schalte|schalt) [das] licht (im|in der|in) {room} (an|ein)",
+        "(mach|schalte|schalt) [das] licht (an|ein)",
+        "licht (an|ein)",
+        "licht {room} (an|ein)"
+      ],
+      "params": [
+        {
+          "name": "room",
+          "label": "Raum oder Entity",
+          "type": "text",
+          "default": "{setting.entity}"
+        }
+      ],
+      "handler": {
+        "type": "http",
+        "http": {
+          "method": "POST",
+          "url": "{setting.base_url}/api/services/light/turn_on",
+          "headers": {
+            "Authorization": "Bearer {setting.token}"
+          },
+          "body": "{\"entity_id\":\"{room|entity|json}\"}"
+        }
+      },
+      "response": "Licht ist an."
+    },
+    {
+      "id": "off",
+      "title": "Licht aus",
+      "icon": "lightbulb_off",
+      "risk": "medium",
+      "utterances": [
+        "(mach|schalte|schalt) [das] licht (im|in der|in) {room} aus",
+        "(mach|schalte|schalt) [das] licht aus",
+        "licht aus",
+        "licht {room} aus"
+      ],
+      "params": [
+        {
+          "name": "room",
+          "label": "Raum oder Entity",
+          "type": "text",
+          "default": "{setting.entity}"
+        }
+      ],
+      "handler": {
+        "type": "http",
+        "http": {
+          "method": "POST",
+          "url": "{setting.base_url}/api/services/light/turn_off",
+          "headers": {
+            "Authorization": "Bearer {setting.token}"
+          },
+          "body": "{\"entity_id\":\"{room|entity|json}\"}"
+        }
+      },
+      "response": "Licht ist aus."
+    },
+    {
+      "id": "dim",
+      "title": "Helligkeit einstellen",
+      "icon": "brightness",
+      "risk": "medium",
+      "utterances": [
+        "(dimme|dimm|stell|stelle) [das] licht (im|in der|in) {room} auf {brightness} [prozent]",
+        "(dimme|dimm|stell|stelle) [das] licht auf {brightness} [prozent]",
+        "licht auf {brightness} [prozent]"
+      ],
+      "params": [
+        {
+          "name": "room",
+          "label": "Raum oder Entity",
+          "type": "text",
+          "default": "{setting.entity}"
+        },
+        {
+          "name": "brightness",
+          "label": "Helligkeit in %",
+          "type": "number",
+          "required": true,
+          "default": "50"
+        }
+      ],
+      "handler": {
+        "type": "http",
+        "http": {
+          "method": "POST",
+          "url": "{setting.base_url}/api/services/light/turn_on",
+          "headers": {
+            "Authorization": "Bearer {setting.token}"
+          },
+          "body": "{\"entity_id\":\"{room|entity|json}\",\"brightness_pct\":{brightness|number}}"
+        }
+      },
+      "response": "Helligkeit ist auf {brightness|number} Prozent."
+    },
+    {
+      "id": "status",
+      "title": "Status abfragen",
+      "icon": "info",
+      "risk": "low",
+      "utterances": [
+        "ist das licht (im|in der|in) {room} an",
+        "ist das licht an",
+        "(status|zustand) [vom|des] (licht|lichts)"
+      ],
+      "params": [
+        {
+          "name": "room",
+          "label": "Raum oder Entity",
+          "type": "text",
+          "default": "{setting.entity}"
+        }
+      ],
+      "handler": {
+        "type": "http",
+        "http": {
+          "method": "GET",
+          "url": "{setting.base_url}/api/states/{room|entity|path}",
+          "headers": {
+            "Authorization": "Bearer {setting.token}"
+          },
+          "extract": {
+            "state": "state",
+            "name": "attributes.friendly_name"
+          }
+        }
+      },
+      "response": "{name?} ist {state|onoff}."
+    }
+  ],
+  "changelog": [
+    "1.0.0: Erste Version"
+  ]
+}

@@ -11,12 +11,20 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.aether.home.core.power.PowerChoice
+import com.aether.home.core.settings.AutomationLevel
+import com.aether.home.core.settings.ConnectorUpdateMode
+import com.aether.home.core.settings.DetailLevel
+import com.aether.home.core.settings.ExperienceLevel
+import com.aether.home.core.settings.Proactivity
+import com.aether.home.core.settings.UpdateMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import java.io.IOException
 
@@ -31,7 +39,9 @@ private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(
     produceMigrations = { SettingsMigrations.all },
 )
 
+/** Automatisch die beste installierte Systemstimme. Eine bestimmte Systemstimme: "system:<Name>". */
 const val SYSTEM_VOICE_ID = "system"
+const val SYSTEM_VOICE_PREFIX = "system:"
 
 /** PLATZHALTER: Nachrichtenquelle (RSS) – in den Einstellungen änderbar. */
 const val DEFAULT_NEWS_FEED = "https://www.tagesschau.de/infoservices/alle-meldungen-100~rss2.xml"
@@ -43,16 +53,33 @@ data class AppSettings(
     val wakeWordProfile: String = "",
     val voiceId: String = SYSTEM_VOICE_ID,
     val speechRate: Float = 1.0f,
+    val speechPitch: Float = 1.0f,
     val allowMeteredDownloads: Boolean = false,
     val latitude: Double = 52.52,
     val longitude: Double = 13.405,
     val placeName: String = "Berlin",
     val newsFeedUrl: String = DEFAULT_NEWS_FEED,
+    // ── seit 0.2.0: feine Abstufungen ──
+    val experienceLevel: ExperienceLevel = ExperienceLevel.STANDARD,
+    val detailLevel: DetailLevel = DetailLevel.BALANCED,
+    val proactivity: Proactivity = Proactivity.BALANCED,
+    val automationLevel: AutomationLevel = AutomationLevel.SAFE_AUTO,
+    /** 0 = wie Energieprofil, sonst Minuten bis zum Bildschirmschoner. */
+    val screensaverDelayMin: Int = 0,
+    val speakReplies: Boolean = true,
+    // ── seit 0.2.0: Updates ──
+    val appUpdateMode: UpdateMode = UpdateMode.NOTIFY,
+    val connectorUpdateMode: ConnectorUpdateMode = ConnectorUpdateMode.WIFI,
+    val lastAppUpdateCheckMs: Long = 0L,
+    val lastConnectorCheckMs: Long = 0L,
+    /** Leer = Standardquellen aus BuildConfig.STORE_INDEX_URLS. */
+    val storeUrlOverride: String = "",
 )
 
 /** Alle Einstellungen lokal in DataStore – keine Cloud-Synchronisierung, kein Tracking. */
 class SettingsRepository(private val context: Context) {
 
+    /** Schlüssel NIE umbenennen (siehe SettingsMigrations) – nur neue ergänzen. */
     private object Keys {
         val LEGAL = intPreferencesKey("legal_version")
         val POWER = stringPreferencesKey("power_choice")
@@ -60,12 +87,27 @@ class SettingsRepository(private val context: Context) {
         val WAKE_PROFILE = stringPreferencesKey("wake_profile")
         val VOICE = stringPreferencesKey("voice_id")
         val RATE = floatPreferencesKey("speech_rate")
+        val PITCH = floatPreferencesKey("speech_pitch")
         val METERED = booleanPreferencesKey("allow_metered_downloads")
         val LAT = doublePreferencesKey("lat")
         val LON = doublePreferencesKey("lon")
         val PLACE = stringPreferencesKey("place")
         val NEWS = stringPreferencesKey("news_url")
+        val LEVEL = stringPreferencesKey("experience_level")
+        val DETAIL = stringPreferencesKey("detail_level")
+        val PROACTIVE = stringPreferencesKey("proactivity")
+        val AUTOMATION = stringPreferencesKey("automation_level")
+        val SAVER_DELAY = intPreferencesKey("screensaver_delay_min")
+        val SPEAK = booleanPreferencesKey("speak_replies")
+        val APP_UPDATE = stringPreferencesKey("app_update_mode")
+        val CONNECTOR_UPDATE = stringPreferencesKey("connector_update_mode")
+        val LAST_APP_CHECK = longPreferencesKey("last_app_update_check")
+        val LAST_CONNECTOR_CHECK = longPreferencesKey("last_connector_check")
+        val STORE_URL = stringPreferencesKey("store_url_override")
     }
+
+    private inline fun <reified E : Enum<E>> Preferences.enum(key: Preferences.Key<String>, default: E): E =
+        this[key]?.let { name -> enumValues<E>().firstOrNull { it.name == name } } ?: default
 
     val settings: Flow<AppSettings> = context.dataStore.data
         .catch { e -> if (e is IOException) emit(emptyPreferences()) else throw e }
@@ -73,19 +115,33 @@ class SettingsRepository(private val context: Context) {
             val d = AppSettings()
             AppSettings(
                 acceptedLegalVersion = p[Keys.LEGAL] ?: d.acceptedLegalVersion,
-                powerChoice = p[Keys.POWER]?.let { runCatching { PowerChoice.valueOf(it) }.getOrNull() } ?: d.powerChoice,
+                powerChoice = p.enum(Keys.POWER, d.powerChoice),
                 wakeWordEnabled = p[Keys.WAKE_ENABLED] ?: d.wakeWordEnabled,
                 wakeWordProfile = p[Keys.WAKE_PROFILE] ?: d.wakeWordProfile,
                 voiceId = p[Keys.VOICE] ?: d.voiceId,
                 speechRate = p[Keys.RATE] ?: d.speechRate,
+                speechPitch = p[Keys.PITCH] ?: d.speechPitch,
                 allowMeteredDownloads = p[Keys.METERED] ?: d.allowMeteredDownloads,
                 latitude = p[Keys.LAT] ?: d.latitude,
                 longitude = p[Keys.LON] ?: d.longitude,
                 placeName = p[Keys.PLACE] ?: d.placeName,
                 newsFeedUrl = p[Keys.NEWS] ?: d.newsFeedUrl,
+                experienceLevel = p.enum(Keys.LEVEL, d.experienceLevel),
+                detailLevel = p.enum(Keys.DETAIL, d.detailLevel),
+                proactivity = p.enum(Keys.PROACTIVE, d.proactivity),
+                automationLevel = p.enum(Keys.AUTOMATION, d.automationLevel),
+                screensaverDelayMin = p[Keys.SAVER_DELAY] ?: d.screensaverDelayMin,
+                speakReplies = p[Keys.SPEAK] ?: d.speakReplies,
+                appUpdateMode = p.enum(Keys.APP_UPDATE, d.appUpdateMode),
+                connectorUpdateMode = p.enum(Keys.CONNECTOR_UPDATE, d.connectorUpdateMode),
+                lastAppUpdateCheckMs = p[Keys.LAST_APP_CHECK] ?: d.lastAppUpdateCheckMs,
+                lastConnectorCheckMs = p[Keys.LAST_CONNECTOR_CHECK] ?: d.lastConnectorCheckMs,
+                storeUrlOverride = p[Keys.STORE_URL] ?: d.storeUrlOverride,
             )
         }
         .distinctUntilChanged()
+
+    suspend fun current(): AppSettings = settings.first()
 
     suspend fun setLegalAccepted(version: Int) = edit { it[Keys.LEGAL] = version }
     suspend fun setPowerChoice(choice: PowerChoice) = edit { it[Keys.POWER] = choice.name }
@@ -93,8 +149,20 @@ class SettingsRepository(private val context: Context) {
     suspend fun setWakeWordProfile(encoded: String) = edit { it[Keys.WAKE_PROFILE] = encoded }
     suspend fun setVoice(id: String) = edit { it[Keys.VOICE] = id }
     suspend fun setSpeechRate(rate: Float) = edit { it[Keys.RATE] = rate }
+    suspend fun setSpeechPitch(pitch: Float) = edit { it[Keys.PITCH] = pitch }
     suspend fun setAllowMeteredDownloads(allow: Boolean) = edit { it[Keys.METERED] = allow }
     suspend fun setNewsFeedUrl(url: String) = edit { it[Keys.NEWS] = url }
+    suspend fun setExperienceLevel(level: ExperienceLevel) = edit { it[Keys.LEVEL] = level.name }
+    suspend fun setDetailLevel(level: DetailLevel) = edit { it[Keys.DETAIL] = level.name }
+    suspend fun setProactivity(level: Proactivity) = edit { it[Keys.PROACTIVE] = level.name }
+    suspend fun setAutomationLevel(level: AutomationLevel) = edit { it[Keys.AUTOMATION] = level.name }
+    suspend fun setScreensaverDelay(minutes: Int) = edit { it[Keys.SAVER_DELAY] = minutes }
+    suspend fun setSpeakReplies(on: Boolean) = edit { it[Keys.SPEAK] = on }
+    suspend fun setAppUpdateMode(mode: UpdateMode) = edit { it[Keys.APP_UPDATE] = mode.name }
+    suspend fun setConnectorUpdateMode(mode: ConnectorUpdateMode) = edit { it[Keys.CONNECTOR_UPDATE] = mode.name }
+    suspend fun markAppUpdateCheck(ms: Long) = edit { it[Keys.LAST_APP_CHECK] = ms }
+    suspend fun markConnectorCheck(ms: Long) = edit { it[Keys.LAST_CONNECTOR_CHECK] = ms }
+    suspend fun setStoreUrlOverride(url: String) = edit { it[Keys.STORE_URL] = url }
 
     suspend fun setLocation(latitude: Double, longitude: Double, name: String) = edit {
         it[Keys.LAT] = latitude

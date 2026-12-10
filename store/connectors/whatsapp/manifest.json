@@ -1,0 +1,149 @@
+{
+  "schemaVersion": 1,
+  "id": "aether.whatsapp",
+  "name": "WhatsApp",
+  "version": "1.0.0",
+  "versionCode": 1,
+  "category": "communication",
+  "icon": "chat",
+  "author": "Aether Home",
+  "description": "Bereitet WhatsApp-Nachrichten an Kontakte vor und öffnet den Chat – du sendest mit einem Tipp.",
+  "tags": [
+    "nachrichten",
+    "nachricht",
+    "chat",
+    "messenger",
+    "whatsapp",
+    "schreiben",
+    "senden",
+    "kontakt"
+  ],
+  "permissions": [
+    "contacts"
+  ],
+  "requiresApps": [
+    {
+      "package": "com.whatsapp",
+      "label": "WhatsApp"
+    }
+  ],
+  "settings": [
+    {
+      "key": "package",
+      "label": "App",
+      "type": "choice",
+      "default": "com.whatsapp",
+      "options": [
+        {
+          "value": "com.whatsapp",
+          "label": "WhatsApp"
+        },
+        {
+          "value": "com.whatsapp.w4b",
+          "label": "WhatsApp Business"
+        }
+      ],
+      "minLevel": 1
+    },
+    {
+      "key": "country_code",
+      "label": "Ländervorwahl",
+      "type": "text",
+      "default": "49",
+      "description": "Wird bei Nummern ergänzt, die mit 0 beginnen.",
+      "minLevel": 2
+    }
+  ],
+  "actions": [
+    {
+      "id": "send_message",
+      "title": "Nachricht an Kontakt",
+      "icon": "send",
+      "risk": "high",
+      "description": "Öffnet den Chat mit dem Kontakt und fügt den Text ein.",
+      "utterances": [
+        "(schreib|schreibe|sende|schick|schicke) {contact} (per|über|ueber|auf|bei|via|mit) whatsapp {text}",
+        "(schreib|schreibe|sende|schick|schicke) [eine] whatsapp an {contact} {text}",
+        "whatsapp an {contact} {text}"
+      ],
+      "params": [
+        {
+          "name": "contact",
+          "label": "Kontakt oder Nummer",
+          "type": "contact",
+          "required": true
+        },
+        {
+          "name": "text",
+          "label": "Nachricht",
+          "type": "text",
+          "required": true
+        }
+      ],
+      "handler": {
+        "type": "intent",
+        "intent": {
+          "action": "android.intent.action.VIEW",
+          "data": "https://api.whatsapp.com/send?phone={contact|intl}&text={text|url}",
+          "package": "{setting.package}",
+          "fallback": {
+            "action": "android.intent.action.VIEW",
+            "data": "https://wa.me/{contact|intl}?text={text|url}"
+          }
+        }
+      },
+      "response": "WhatsApp ist geöffnet – tippe auf Senden."
+    },
+    {
+      "id": "share_text",
+      "title": "Text teilen (Chat wählen)",
+      "icon": "share",
+      "risk": "high",
+      "description": "Übergibt den Text an WhatsApp, den Chat wählst du dort.",
+      "utterances": [
+        "(teile|teil) {text} (per|über|ueber|auf|via) whatsapp",
+        "whatsapp nachricht {text}"
+      ],
+      "params": [
+        {
+          "name": "text",
+          "label": "Text",
+          "type": "text",
+          "required": true
+        }
+      ],
+      "handler": {
+        "type": "intent",
+        "intent": {
+          "action": "android.intent.action.SEND",
+          "type": "text/plain",
+          "package": "{setting.package}",
+          "extras": {
+            "android.intent.extra.TEXT": "{text}"
+          }
+        }
+      },
+      "response": "Wähle in WhatsApp den Chat aus."
+    },
+    {
+      "id": "open",
+      "title": "WhatsApp öffnen",
+      "icon": "open_in_new",
+      "risk": "low",
+      "utterances": [
+        "(öffne|oeffne|starte) whatsapp"
+      ],
+      "handler": {
+        "type": "builtin",
+        "builtin": "apps.launch",
+        "args": {
+          "package": "{setting.package}",
+          "mode": "fullscreen"
+        }
+      }
+    }
+  ],
+  "changelog": [
+    "1.0.0: Erste Version"
+  ]
+}

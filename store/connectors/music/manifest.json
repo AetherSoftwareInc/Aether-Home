@@ -1,0 +1,196 @@
+{
+  "schemaVersion": 1,
+  "id": "aether.music",
+  "name": "Musik-Player",
+  "version": "1.0.0",
+  "versionCode": 1,
+  "category": "media",
+  "icon": "music",
+  "author": "Aether Home",
+  "description": "Wiedergabe steuern: Play/Pause, Titel wechseln, Lautstärke und Musik suchen.",
+  "tags": [
+    "musik",
+    "player",
+    "wiedergabe",
+    "spotify",
+    "lied",
+    "song",
+    "lautstaerke",
+    "medien",
+    "audio"
+  ],
+  "settings": [
+    {
+      "key": "player",
+      "label": "Bevorzugte Musik-App",
+      "type": "choice",
+      "default": "",
+      "options": [
+        {
+          "value": "",
+          "label": "Aktive Wiedergabe-App"
+        },
+        {
+          "value": "com.spotify.music",
+          "label": "Spotify"
+        },
+        {
+          "value": "com.google.android.apps.youtube.music",
+          "label": "YouTube Music"
+        },
+        {
+          "value": "com.amazon.mp3",
+          "label": "Amazon Music"
+        },
+        {
+          "value": "deezer.android.app",
+          "label": "Deezer"
+        },
+        {
+          "value": "com.apple.android.music",
+          "label": "Apple Music"
+        }
+      ]
+    }
+  ],
+  "actions": [
+    {
+      "id": "play_pause",
+      "title": "Play / Pause",
+      "icon": "play_pause",
+      "risk": "low",
+      "utterances": [
+        "(musik|wiedergabe) (pause|pausieren|anhalten|stopp|stop)",
+        "pause",
+        "(spiel|spiele) weiter",
+        "musik (an|weiter|fortsetzen)"
+      ],
+      "handler": {
+        "type": "builtin",
+        "builtin": "media.key",
+        "args": {
+          "key": "play_pause"
+        }
+      }
+    },
+    {
+      "id": "next",
+      "title": "Nächster Titel",
+      "icon": "skip_next",
+      "risk": "low",
+      "utterances": [
+        "(nächster|naechster|nächstes|naechstes) (titel|lied|song)",
+        "(überspringen|ueberspringen|weiter)"
+      ],
+      "handler": {
+        "type": "builtin",
+        "builtin": "media.key",
+        "args": {
+          "key": "next"
+        }
+      }
+    },
+    {
+      "id": "previous",
+      "title": "Vorheriger Titel",
+      "icon": "skip_previous",
+      "risk": "low",
+      "utterances": [
+        "(vorheriger|letzter|voriger) (titel|lied|song)",
+        "zurück",
+        "zurueck"
+      ],
+      "handler": {
+        "type": "builtin",
+        "builtin": "media.key",
+        "args": {
+          "key": "previous"
+        }
+      }
+    },
+    {
+      "id": "volume_up",
+      "title": "Lauter",
+      "icon": "volume_up",
+      "risk": "low",
+      "utterances": [
+        "lauter",
+        "(mach|stell) [die musik] lauter"
+      ],
+      "handler": {
+        "type": "builtin",
+        "builtin": "media.volume",
+        "args": {
+          "direction": "up"
+        }
+      }
+    },
+    {
+      "id": "volume_down",
+      "title": "Leiser",
+      "icon": "volume_down",
+      "risk": "low",
+      "utterances": [
+        "leiser",
+        "(mach|stell) [die musik] leiser"
+      ],
+      "handler": {
+        "type": "builtin",
+        "builtin": "media.volume",
+        "args": {
+          "direction": "down"
+        }
+      }
+    },
+    {
+      "id": "play_search",
+      "title": "Musik suchen & abspielen",
+      "icon": "search",
+      "risk": "low",
+      "utterances": [
+        "(spiel|spiele) {query}",
+        "(spiel|spiele) [etwas|was] von {query}"
+      ],
+      "params": [
+        {
+          "name": "query",
+          "label": "Titel, Künstler oder Genre",
+          "type": "text",
+          "required": true
+        }
+      ],
+      "handler": {
+        "type": "intent",
+        "intent": {
+          "action": "android.media.action.MEDIA_PLAY_FROM_SEARCH",
+          "package": "{setting.player?}",
+          "extras": {
+            "query": "{query}",
+            "android.intent.extra.focus": "vnd.android.cursor.item/*"
+          }
+        }
+      },
+      "response": "Ich spiele {query}."
+    },
+    {
+      "id": "open_player",
+      "title": "Musik-App öffnen",
+      "icon": "open_in_new",
+      "risk": "low",
+      "utterances": [
+        "(öffne|oeffne|starte) [die] (musik|musik-app|musikapp)"
+      ],
+      "handler": {
+        "type": "builtin",
+        "builtin": "apps.launch",
+        "args": {
+          "package": "{setting.player}",
+          "mode": "pip_dashboard"
+        }
+      }
+    }
+  ],
+  "changelog": [
+    "1.0.0: Erste Version"
+  ]
+}

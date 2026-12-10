@@ -98,6 +98,9 @@ class IdleController {
     private val _isIdle = MutableStateFlow(false)
     val isIdle: StateFlow<Boolean> = _isIdle.asStateFlow()
 
+    /** Nutzer-Einstellung „Bildschirmschoner nach X Minuten“ (null = wie Energieprofil). */
+    @Volatile var overrideTimeoutMs: Long? = null
+
     fun onUserActivity() {
         lastActivity.set(SystemClock.elapsedRealtime())
         if (_isIdle.value) _isIdle.value = false
@@ -119,7 +122,7 @@ class IdleController {
 
     suspend fun watch(profile: StateFlow<PowerProfile>) {
         while (currentCoroutineContext().isActive) {
-            val timeout = profile.value.idleTimeoutMs
+            val timeout = overrideTimeoutMs ?: profile.value.idleTimeoutMs
             val elapsed = SystemClock.elapsedRealtime() - lastActivity.get()
             if (!_isIdle.value && holds.value.isEmpty() && elapsed >= timeout) _isIdle.value = true
             // Günstig: höchstens alle 5 s prüfen, kein Frame-Ticker.

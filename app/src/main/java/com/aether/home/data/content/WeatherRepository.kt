@@ -28,25 +28,30 @@ data class Weather(
     val daily: List<DailyForecast>,
 )
 
+/** Wetterlage als Symbol-Schlüssel – die UI bildet ihn auf echte Vektor-Icons ab (keine Emojis). */
+enum class WeatherKind { CLEAR, MOSTLY_CLEAR, PARTLY_CLOUDY, CLOUDY, FOG, DRIZZLE, RAIN, SNOW, SHOWERS, SNOW_SHOWERS, THUNDER, UNKNOWN }
+
 object WeatherCodes {
-    data class Look(val emoji: String, val text: String)
+    data class Look(val kind: WeatherKind, val text: String)
 
     /** WMO-Wettercodes (Open-Meteo) -> Symbol + Text. */
     fun describe(code: Int): Look = when (code) {
-        0 -> Look("☀️", "Klar")
-        1 -> Look("🌤️", "Überwiegend klar")
-        2 -> Look("⛅", "Teilweise bewölkt")
-        3 -> Look("☁️", "Bedeckt")
-        45, 48 -> Look("🌫️", "Nebel")
-        in 51..57 -> Look("🌦️", "Nieselregen")
-        in 61..67 -> Look("🌧️", "Regen")
-        in 71..77 -> Look("🌨️", "Schnee")
-        in 80..82 -> Look("🌧️", "Regenschauer")
-        85, 86 -> Look("🌨️", "Schneeschauer")
-        in 95..99 -> Look("⛈️", "Gewitter")
-        else -> Look("🌡️", "Wetter")
+        0 -> Look(WeatherKind.CLEAR, "Klar")
+        1 -> Look(WeatherKind.MOSTLY_CLEAR, "Überwiegend klar")
+        2 -> Look(WeatherKind.PARTLY_CLOUDY, "Teilweise bewölkt")
+        3 -> Look(WeatherKind.CLOUDY, "Bedeckt")
+        45, 48 -> Look(WeatherKind.FOG, "Nebel")
+        in 51..57 -> Look(WeatherKind.DRIZZLE, "Nieselregen")
+        in 61..67 -> Look(WeatherKind.RAIN, "Regen")
+        in 71..77 -> Look(WeatherKind.SNOW, "Schnee")
+        in 80..82 -> Look(WeatherKind.SHOWERS, "Regenschauer")
+        85, 86 -> Look(WeatherKind.SNOW_SHOWERS, "Schneeschauer")
+        in 95..99 -> Look(WeatherKind.THUNDER, "Gewitter")
+        else -> Look(WeatherKind.UNKNOWN, "Wetter")
     }
 }
+
+data class GeoPlace(val name: String, val latitude: Double, val longitude: Double, val region: String)
 
 /**
  * Wetter über Open-Meteo: kein API-Key, keine Registrierung, kein Tracking.
@@ -77,7 +82,7 @@ class WeatherRepository(
             "https://api.open-meteo.com/v1/forecast?latitude=%.2f&longitude=%.2f" +
                 "&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m" +
                 "&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset" +
-                "&timezone=auto&forecast_days=4",
+                "&timezone=auto&forecast_days=7",
             s.latitude, s.longitude,
         )
         _state.value = when (val r = http.getText(url)) {
@@ -86,6 +91,42 @@ class WeatherRepository(
                 onFailure = { current.copy(loading = false, error = NetworkError.PARSE) },
             )
             is NetResult.Err -> current.copy(loading = false, error = r.error)
+        }
+    }
+
+    /** Wetter für einen beliebigen Ort, ohne den Standard-Ort zu ändern (z. B. „Wetter in München“). */
+    suspend fun fetchFor(place: GeoPlace): NetResult<Weather> {
+        val url = String.format(
+            Locale.US,
+            "https://api.open-meteo.com/v1/forecast?latitude=%.2f&longitude=%.2f" +
+                "&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m" +
+                "&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset" +
+                "&timezone=auto&forecast_days=7",
+            place.latitude, place.longitude,
+        )
+        return when (val r = http.getText(url)) {
+            is NetResult.Ok -> runCatching { parse(r.value, place.name) }.fold(
+                onSuccess = { NetResult.Ok(it) },
+                onFailure = { NetResult.Err(NetworkError.PARSE) },
+            )
+            is NetResult.Err -> r
+        }
+    }
+
+    /** Ortssuche über die Open-Meteo-Geocoding-API (nur der Ortsname wird gesendet). */
+    suspend fun geocode(name: String): NetResult<GeoPlace?> {
+        val q = java.net.URLEncoder.encode(name.trim(), Charsets.UTF_8)
+        return when (val r = http.getText("https://geocoding-api.open-meteo.com/v1/search?name=$q&count=1&language=de&format=json")) {
+            is NetResult.Ok -> runCatching {
+                val results = JSONObject(r.value).optJSONArray("results")
+                if (results == null || results.length() == 0) {
+                    null
+                } else {
+                    val o = results.getJSONObject(0)
+                    GeoPlace(o.getString("name"), o.getDouble("latitude"), o.getDouble("longitude"), o.optString("admin1", o.optString("country", "")))
+                }
+            }.fold(onSuccess = { NetResult.Ok(it) }, onFailure = { NetResult.Err(NetworkError.PARSE) })
+            is NetResult.Err -> r
         }
     }
 

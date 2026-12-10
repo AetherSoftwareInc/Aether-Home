@@ -1,0 +1,119 @@
+{
+  "schemaVersion": 1,
+  "id": "aether.email",
+  "name": "E-Mail",
+  "version": "1.0.0",
+  "versionCode": 1,
+  "category": "organization",
+  "icon": "mail",
+  "author": "Aether Home",
+  "description": "E-Mails verfassen – auch mit Anhängen wie Fotos, PDFs oder Präsentationen – und in deiner Mail-App senden.",
+  "tags": [
+    "email",
+    "e-mail",
+    "mail",
+    "post",
+    "anhang",
+    "praesentation",
+    "bilder",
+    "senden",
+    "schreiben"
+  ],
+  "permissions": [
+    "contacts"
+  ],
+  "settings": [
+    {
+      "key": "signature",
+      "label": "Signatur",
+      "type": "text",
+      "default": "",
+      "minLevel": 1
+    },
+    {
+      "key": "default_to",
+      "label": "Standard-Empfänger",
+      "type": "text",
+      "default": "",
+      "minLevel": 2
+    }
+  ],
+  "actions": [
+    {
+      "id": "compose",
+      "title": "E-Mail schreiben",
+      "icon": "edit",
+      "risk": "high",
+      "description": "Füllt Empfänger, Betreff, Text und Anhänge vor; gesendet wird in deiner Mail-App.",
+      "utterances": [
+        "(schreib|schreibe|sende|schick|schicke) [eine] (e-mail|email|mail) an {to} (betreff|mit betreff) {subject} (text|inhalt|nachricht) {text}",
+        "(schreib|schreibe|sende|schick|schicke) [eine] (e-mail|email|mail) an {to} {text}",
+        "(e-mail|email|mail) an {to} {text}"
+      ],
+      "params": [
+        {
+          "name": "to",
+          "label": "Empfänger (Kontakt oder Adresse)",
+          "type": "email",
+          "required": true
+        },
+        {
+          "name": "subject",
+          "label": "Betreff",
+          "type": "text"
+        },
+        {
+          "name": "text",
+          "label": "Text",
+          "type": "text"
+        },
+        {
+          "name": "attachments",
+          "label": "Anhänge (Fotos, PDF, Präsentationen)",
+          "type": "attachments"
+        }
+      ],
+      "handler": {
+        "type": "builtin",
+        "builtin": "email.compose"
+      },
+      "response": "Die E-Mail ist vorbereitet – prüfe sie und tippe auf Senden."
+    },
+    {
+      "id": "send_photos",
+      "title": "Fotos per E-Mail senden",
+      "icon": "image",
+      "risk": "high",
+      "description": "Sucht passende Fotos lokal auf dem Gerät und hängt sie an.",
+      "utterances": [
+        "(schick|schicke|sende|maile) [die] (bilder|fotos) (von|mit) {query} (an|per mail an|per e-mail an) {to}"
+      ],
+      "params": [
+        {
+          "name": "query",
+          "label": "Motiv",
+          "type": "text",
+          "required": true
+        },
+        {
+          "name": "to",
+          "label": "Empfänger",
+          "type": "email",
+          "required": true
+        }
+      ],
+      "handler": {
+        "type": "builtin",
+        "builtin": "email.compose",
+        "args": {
+          "image_query": "{query}",
+          "max_images": "5"
+        }
+      },
+      "response": "Ich habe passende Fotos angehängt."
+    }
+  ],
+  "changelog": [
+    "1.0.0: Erste Version"
+  ]
+}

@@ -9,11 +9,12 @@ object MoonPhase {
     /** Referenz-Neumond: 2000-01-06T18:14:00Z */
     private const val REFERENCE_NEW_MOON_MS = 947_182_440_000L
 
-    data class Info(val ageDays: Double, val illumination: Double, val name: String, val emoji: String)
+    /** [waxing] = zunehmend (die rechte Seite ist beleuchtet) – daraus zeichnet die UI den Mond selbst. */
+    data class Info(val ageDays: Double, val illumination: Double, val name: String, val waxing: Boolean)
 
     private val names = listOf(
-        "Neumond" to "🌑", "Zunehmende Sichel" to "🌒", "Erstes Viertel" to "🌓", "Zunehmender Mond" to "🌔",
-        "Vollmond" to "🌕", "Abnehmender Mond" to "🌖", "Letztes Viertel" to "🌗", "Abnehmende Sichel" to "🌘",
+        "Neumond", "Zunehmende Sichel", "Erstes Viertel", "Zunehmender Mond",
+        "Vollmond", "Abnehmender Mond", "Letztes Viertel", "Abnehmende Sichel",
     )
 
     fun at(epochMs: Long): Info {
@@ -21,6 +22,6 @@ object MoonPhase {
         val age = ((days % SYNODIC_MONTH_DAYS) + SYNODIC_MONTH_DAYS) % SYNODIC_MONTH_DAYS
         val illumination = (1 - cos(2 * PI * age / SYNODIC_MONTH_DAYS)) / 2
         val idx = ((age / SYNODIC_MONTH_DAYS * 8) + 0.5).toInt() % 8
-        return Info(age, illumination, names[idx].first, names[idx].second)
+        return Info(age, illumination, names[idx], age < SYNODIC_MONTH_DAYS / 2)
     }
 }

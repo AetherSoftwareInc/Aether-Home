@@ -1,0 +1,92 @@
+{
+  "schemaVersion": 1,
+  "id": "aether.images",
+  "name": "Lokale Bildersuche",
+  "version": "1.0.0",
+  "versionCode": 1,
+  "category": "media",
+  "icon": "image_search",
+  "author": "Aether Home",
+  "description": "Findet Fotos auf dem Gerät nach Motiven wie „Katze“ oder „Strand“ – die Analyse läuft komplett lokal.",
+  "tags": [
+    "bilder",
+    "fotos",
+    "galerie",
+    "suche",
+    "motiv",
+    "katze",
+    "hund",
+    "lokal",
+    "datenschutz",
+    "medien"
+  ],
+  "permissions": [
+    "images"
+  ],
+  "network": {
+    "allowedHosts": [
+      "storage.googleapis.com"
+    ]
+  },
+  "settings": [
+    {
+      "key": "only_charging",
+      "label": "Nur beim Laden analysieren",
+      "type": "boolean",
+      "default": "true",
+      "description": "Schont den Akku; die Suche nach Dateinamen funktioniert trotzdem sofort.",
+      "minLevel": 1
+    },
+    {
+      "key": "max_images",
+      "label": "Maximal analysierte Fotos",
+      "type": "number",
+      "default": "3000",
+      "minLevel": 3
+    }
+  ],
+  "actions": [
+    {
+      "id": "search",
+      "title": "Fotos suchen",
+      "icon": "search",
+      "risk": "low",
+      "utterances": [
+        "(zeig|zeige|such|suche|finde) [mir] [alle] (bilder|fotos) (von|mit) {query}",
+        "(bilder|fotos) (von|mit) {query}"
+      ],
+      "params": [
+        {
+          "name": "query",
+          "label": "Motiv oder Begriff (z. B. Katze)",
+          "type": "text",
+          "required": true
+        }
+      ],
+      "handler": {
+        "type": "builtin",
+        "builtin": "images.search"
+      }
+    },
+    {
+      "id": "index",
+      "title": "Fotos analysieren",
+      "icon": "auto_awesome",
+      "risk": "low",
+      "description": "Erkennt Motive lokal (einmaliger Download des Bildmodells, ca. 4 MB).",
+      "utterances": [
+        "(bilder|fotos) (analysieren|indexieren|einlesen)"
+      ],
+      "handler": {
+        "type": "builtin",
+        "builtin": "images.index",
+        "args": {
+          "model_url": "https://storage.googleapis.com/download.tensorflow.org/models/tflite/mobilenet_v1_1.0_224_quant_and_labels.zip"
+        }
+      }
+    }
+  ],
+  "changelog": [
+    "1.0.0: Erste Version"
+  ]
+}

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -37,7 +38,16 @@ import com.aether.home.core.wakeword.WakeWordCalibrator
 import com.aether.home.core.wakeword.WakeWordMatcher
 import com.aether.home.core.wakeword.WakeWordProfile
 import com.aether.home.ui.components.LocalAppContainer
+import com.aether.home.ui.components.NoteRow
 import com.aether.home.ui.components.PlaceholderNote
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Cancel
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import com.aether.home.ui.theme.AetherColors
 import com.aether.home.voice.wakeword.CaptureResult
 import com.aether.home.voice.wakeword.describe
@@ -52,7 +62,7 @@ internal fun AssistantSettingsSection() {
     val wakeState by c.wakeWord.state.collectAsStateWithLifecycle()
     val profile by c.wakeWord.profile.collectAsStateWithLifecycle()
     var showCalibration by remember { mutableStateOf(false) }
-    var testResult by remember { mutableStateOf<String?>(null) }
+    var testResult by remember { mutableStateOf<LogLine?>(null) }
     var sensitivity by remember(profile.sensitivity) { mutableFloatStateOf(profile.sensitivity) }
 
     val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -85,15 +95,15 @@ internal fun AssistantSettingsSection() {
         Button(onClick = { showCalibration = true }) { Text("Aussprache anlernen") }
         OutlinedButton(onClick = {
             scope.launch {
-                testResult = "Sag jetzt „${profile.wakeWord}“ – oder ein anderes Wort zum Gegentest …"
+                testResult = LogLine(LogKind.INFO, "Sag jetzt „${profile.wakeWord}“ – oder ein anderes Wort zum Gegentest …")
                 testResult = when (val r = c.wakeWord.captureUtterance()) {
                     is CaptureResult.Heard -> {
                         val d = WakeWordMatcher(profile).evaluate(r.alternatives)
                         val heard = r.alternatives.first()
-                        if (d.detected) "✓ Würde auslösen – gehört „$heard“, Ähnlichkeit ${(d.score * 100).roundToInt()} %"
-                        else "✗ Würde NICHT auslösen – gehört „$heard“, ${(d.score * 100).roundToInt()} % (${d.reason})"
+                        if (d.detected) LogLine(LogKind.OK, "Würde auslösen – gehört „$heard“, Ähnlichkeit ${(d.score * 100).roundToInt()} %")
+                        else LogLine(LogKind.NO, "Würde NICHT auslösen – gehört „$heard“, ${(d.score * 100).roundToInt()} % (${d.reason})")
                     }
-                    else -> r.describe()
+                    else -> LogLine(LogKind.WARN, r.describe())
                 }
             }
         }) { Text("Erkennung testen") }
@@ -101,7 +111,7 @@ internal fun AssistantSettingsSection() {
             scope.launch { c.settings.setWakeWordProfile(WakeWordProfile(sensitivity = profile.sensitivity).encode()) }
         }) { Text("Angelerntes zurücksetzen") }
     }
-    testResult?.let { Text(it) }
+    testResult?.let { LogText(it) }
 
     InfoTable(
         listOf(
@@ -131,7 +141,7 @@ private fun WakeWordCalibrationDialog(onDismiss: () -> Unit) {
     var listening by remember { mutableStateOf(false) }
     var accepted by remember { mutableIntStateOf(0) }
     var forceCandidate by remember { mutableStateOf<String?>(null) }
-    val log = remember { mutableStateListOf<String>() }
+    val log = remember { mutableStateListOf<LogLine>() }
 
     DisposableEffect(Unit) {
         c.idle.hold("calibration")
@@ -146,18 +156,18 @@ private fun WakeWordCalibrationDialog(onDismiss: () -> Unit) {
             val r = c.wakeWord.captureUtterance()
             listening = false
             if (r !is CaptureResult.Heard) {
-                log.add(0, "⚠ ${r.describe()}")
+                log.add(0, LogLine(LogKind.WARN, r.describe()))
                 return@launch
             }
             val fb = if (negativeMode) calibrator.addNegativeSample(r.alternatives) else calibrator.addPositiveSample(r.alternatives)
             accepted = calibrator.acceptedPositives
-            val symbol = when (fb.status) {
-                WakeWordCalibrator.Status.MATCHES_ALREADY, WakeWordCalibrator.Status.ALIAS_ADDED -> "✓"
-                WakeWordCalibrator.Status.NEGATIVE_ADDED -> "🚫"
-                else -> "⚠"
+            val kind = when (fb.status) {
+                WakeWordCalibrator.Status.MATCHES_ALREADY, WakeWordCalibrator.Status.ALIAS_ADDED -> LogKind.OK
+                WakeWordCalibrator.Status.NEGATIVE_ADDED -> LogKind.BLOCKED
+                else -> LogKind.WARN
             }
             if (fb.status == WakeWordCalibrator.Status.TOO_DIFFERENT) forceCandidate = fb.heard
-            log.add(0, "$symbol ${fb.message}")
+            log.add(0, LogLine(kind, fb.message))
         }
     }
 
@@ -181,7 +191,7 @@ private fun WakeWordCalibrationDialog(onDismiss: () -> Unit) {
                     Button(onClick = ::record, enabled = !listening) { Text(if (listening) "Ich höre …" else "Probe aufnehmen") }
                     forceCandidate?.let { cand ->
                         OutlinedButton(onClick = {
-                            log.add(0, "✓ ${calibrator.acceptAlias(cand).message}")
+                            log.add(0, LogLine(LogKind.OK, calibrator.acceptAlias(cand).message))
                             accepted = calibrator.acceptedPositives
                             forceCandidate = null
                         }) { Text("„$cand“ trotzdem übernehmen") }
@@ -189,7 +199,7 @@ private fun WakeWordCalibrationDialog(onDismiss: () -> Unit) {
                 }
                 Column(Modifier.weight(1f).heightIn(max = 220.dp).verticalScroll(rememberScrollState())) {
                     if (log.isEmpty()) Text("Noch keine Proben.", color = AetherColors.TextDim)
-                    log.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                    log.forEach { LogText(it) }
                 }
             }
         },
@@ -202,3 +212,16 @@ private fun WakeWordCalibrationDialog(onDismiss: () -> Unit) {
         dismissButton = { TextButton(onClick = onDismiss) { Text("Abbrechen") } },
     )
 }
+
+internal enum class LogKind(val icon: ImageVector, val color: Color) {
+    OK(Icons.Rounded.CheckCircle, AetherColors.Ok),
+    NO(Icons.Rounded.Cancel, AetherColors.Danger),
+    BLOCKED(Icons.Rounded.Block, AetherColors.Accent2),
+    WARN(Icons.Rounded.WarningAmber, AetherColors.Warn),
+    INFO(Icons.Rounded.Info, AetherColors.TextDim),
+}
+
+internal data class LogLine(val kind: LogKind, val text: String)
+
+@Composable
+private fun LogText(line: LogLine) = NoteRow(line.text, line.kind.icon, line.kind.color, Modifier.padding(vertical = 2.dp))

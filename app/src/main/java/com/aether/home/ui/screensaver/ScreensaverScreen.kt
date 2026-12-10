@@ -26,7 +26,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.Canvas
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.vector.ImageVector
+import kotlin.math.abs
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
@@ -159,7 +164,7 @@ private fun ScreensaverCard(slot: ScreensaverSlot, content: TabContent, dim: Flo
                     Main(content, accent, centered = true)
                 }
                 CardLayout.HERO_LEFT -> Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(content.icon, fontSize = 88.sp)
+                    HeroGlyph(content, accent, 96.dp)
                     Spacer(Modifier.width(32.dp))
                     Column {
                         Header(slot.tab.title, null, accent)
@@ -181,7 +186,7 @@ private fun ScreensaverCard(slot: ScreensaverSlot, content: TabContent, dim: Flo
                 }
                 CardLayout.CORNER -> Box(Modifier.fillMaxSize()) {
                     Header(slot.tab.title, null, accent, Modifier.align(Alignment.TopStart))
-                    Text(content.icon, fontSize = 96.sp, modifier = Modifier.align(Alignment.TopEnd).graphicsLayer { alpha = 0.55f })
+                    Box(Modifier.align(Alignment.TopEnd).graphicsLayer { alpha = 0.55f }) { HeroGlyph(content, accent, 104.dp) }
                     Column(Modifier.align(Alignment.BottomStart)) { Main(content, accent, centered = false) }
                 }
             }
@@ -190,10 +195,10 @@ private fun ScreensaverCard(slot: ScreensaverSlot, content: TabContent, dim: Flo
 }
 
 @Composable
-private fun Header(title: String, icon: String?, accent: Color, modifier: Modifier = Modifier) {
+private fun Header(title: String, icon: ImageVector?, accent: Color, modifier: Modifier = Modifier) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         if (icon != null) {
-            Text(icon, fontSize = 22.sp)
+            Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(24.dp))
             Spacer(Modifier.width(10.dp))
         }
         Text(title.uppercase(), style = MaterialTheme.typography.labelLarge, letterSpacing = 3.sp, color = accent)
@@ -279,5 +284,46 @@ private fun Modifier.decoration(d: Decoration, accent: Color, shape: Shape): Mod
     Decoration.UNDERLINE -> drawBehind {
         val h = 4.dp.toPx()
         drawRect(accent.copy(alpha = 0.7f), topLeft = Offset(0f, size.height - h), size = Size(size.width * 0.3f, h))
+    }
+}
+
+/** Großes Symbol einer Karte – beim Mond wird die aktuelle Phase gezeichnet. */
+@Composable
+private fun HeroGlyph(content: TabContent, accent: Color, size: androidx.compose.ui.unit.Dp) {
+    val moon = content.moon
+    if (moon != null) {
+        MoonGlyph(moon.illumination.toFloat(), moon.waxing, Modifier.size(size))
+    } else {
+        Icon(content.icon, contentDescription = null, tint = accent, modifier = Modifier.size(size))
+    }
+}
+
+/**
+ * Mondphase als Vektorzeichnung: dunkle Scheibe + beleuchteter Teil (Halbkreis + Ellipse).
+ * Zunehmend = rechte Seite hell (Nordhalbkugel).
+ */
+@Composable
+private fun MoonGlyph(illumination: Float, waxing: Boolean, modifier: Modifier) {
+    Canvas(modifier) {
+        val r = size.minDimension / 2f
+        val c = Offset(size.width / 2f, size.height / 2f)
+        drawCircle(Color(0xFF2A3344), r, c)
+        val lit = Path().apply {
+            // Beleuchtete Hälfte
+            addArc(androidx.compose.ui.geometry.Rect(c.x - r, c.y - r, c.x + r, c.y + r), if (waxing) -90f else 90f, 180f)
+        }
+        val k = (1f - 2f * illumination.coerceIn(0f, 1f)) // 1 = neu, 0 = halb, -1 = voll
+        val ew = abs(k) * r
+        val oval = androidx.compose.ui.geometry.Rect(c.x - ew, c.y - r, c.x + ew, c.y + r)
+        val moonLight = Color(0xFFE9EEF6)
+        drawPath(lit, moonLight)
+        if (k > 0f) {
+            // Sichel: Ellipse in Schattenfarbe über der hellen Hälfte
+            drawOval(Color(0xFF2A3344), topLeft = oval.topLeft, size = oval.size)
+        } else {
+            // Mehr als halb: Ellipse in Lichtfarbe auf der dunklen Seite
+            drawOval(moonLight, topLeft = oval.topLeft, size = oval.size)
+        }
+        drawCircle(Color.White.copy(alpha = 0.08f), r, c, style = androidx.compose.ui.graphics.drawscope.Stroke(width = r * 0.04f))
     }
 }

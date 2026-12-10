@@ -1,0 +1,128 @@
+package com.aether.home.presence
+
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.SystemClock
+import androidx.core.content.ContextCompat
+import com.aether.home.core.presence.PresenceTracker
+import com.aether.home.system.AppLauncher
+import com.aether.home.system.IdleController
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+
+/** Einstellungen der Anwesenheitserkennung (kommen aus dem App-Starter-Konnektor). */
+data class PresenceConfig(
+    val enabled: Boolean = false,
+    val absenceMinutes: Int = 5,
+    val closeTemporaryViews: Boolean = true,
+    val sleepMode: Boolean = true,
+    val frontCamera: Boolean = true,
+)
+
+data class PresenceUi(
+    val running: Boolean = false,
+    val present: Boolean = true,
+    val sleeping: Boolean = false,
+    val lastMotionAgoSec: Long = 0,
+    val error: String? = null,
+)
+
+/**
+ * Steuert die Anwesenheitserkennung und reagiert auf „niemand mehr im Raum“:
+ *   1. gestartete Apps (temporäre Ansichten) minimieren -> Dashboard nach vorne
+ *   2. Bildschirmschoner starten
+ *   3. optional Ruhemodus: Display stark abdunkeln und Bildschirm-an-Sperre lösen
+ * Kommt jemand zurück (Bewegung oder Berührung), wird der Ruhemodus beendet.
+ */
+class PresenceController(
+    private val context: Context,
+    private val idle: IdleController,
+    private val launcher: AppLauncher,
+) {
+    private val _ui = MutableStateFlow(PresenceUi())
+    val ui: StateFlow<PresenceUi> = _ui.asStateFlow()
+
+    @Volatile var config = PresenceConfig()
+        private set
+
+    /** Wird vom Dienst je Messung aufgerufen; Intervall richtet sich nach dem Energiemodus. */
+    @Volatile var analysisIntervalMs: Long = 1_000
+
+    private var tracker = PresenceTracker(config.absenceMinutes * 60_000L, startPresentAtMs = now())
+
+    fun hasCameraPermission() =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+
+    fun applyConfig(newConfig: PresenceConfig) {
+        val old = config
+        config = newConfig
+        tracker.absenceTimeoutMs = newConfig.absenceMinutes * 60_000L
+        if (newConfig.enabled && !old.enabled || newConfig.enabled && newConfig.frontCamera != old.frontCamera) start()
+        if (!newConfig.enabled && old.enabled) stop()
+    }
+
+    fun start() {
+        if (!config.enabled) return
+        if (!hasCameraPermission()) {
+            _ui.update { it.copy(running = false, error = "Kamera-Freigabe fehlt (Einstellungen → Berechtigungen)") }
+            return
+        }
+        tracker = PresenceTracker(config.absenceMinutes * 60_000L, startPresentAtMs = now())
+        runCatching { ContextCompat.startForegroundService(context, Intent(context, PresenceService::class.java)) }
+            .onFailure { e -> _ui.update { it.copy(running = false, error = "Konnte Kamera-Erkennung nicht starten: ${e.message}") } }
+    }
+
+    fun stop() {
+        context.stopService(Intent(context, PresenceService::class.java))
+        onServiceStopped()
+        wake()
+    }
+
+    internal fun onServiceRunning() = _ui.update { it.copy(running = true, error = null) }
+
+    internal fun onServiceStopped() = _ui.update { it.copy(running = false) }
+
+    internal fun onServiceError(message: String) = _ui.update { it.copy(running = false, error = message) }
+
+    internal fun onMotion(score: Float) {
+        val t = now()
+        when (tracker.onMeasurement(score, t)) {
+            PresenceTracker.Event.BECAME_ABSENT -> onAbsent()
+            PresenceTracker.Event.BECAME_PRESENT -> onPresent()
+            null -> Unit
+        }
+        _ui.update { it.copy(present = tracker.state == PresenceTracker.State.PRESENT, lastMotionAgoSec = (t - tracker.lastMotionAtMs) / 1000) }
+    }
+
+    /** Berührungen zählen auch als Anwesenheit. */
+    fun onUserActivity() {
+        if (tracker.onUserActivity(now()) == PresenceTracker.Event.BECAME_PRESENT) onPresent()
+        if (_ui.value.sleeping) wake()
+    }
+
+    /** Sofort in den Ruhemodus (auch per Sprachbefehl „gute Nacht“). */
+    fun sleepNow() {
+        idle.showScreensaverNow()
+        _ui.update { it.copy(sleeping = true) }
+    }
+
+    fun wake() = _ui.update { it.copy(sleeping = false) }
+
+    private fun onAbsent() {
+        if (config.closeTemporaryViews && launcher.temporaryApps.value.isNotEmpty()) launcher.returnToDashboard()
+        idle.showScreensaverNow()
+        if (config.sleepMode) _ui.update { it.copy(sleeping = true) }
+        _ui.update { it.copy(present = false) }
+    }
+
+    private fun onPresent() {
+        _ui.update { it.copy(present = true, sleeping = false) }
+        idle.onUserActivity()
+    }
+
+    private fun now() = SystemClock.elapsedRealtime()
+}

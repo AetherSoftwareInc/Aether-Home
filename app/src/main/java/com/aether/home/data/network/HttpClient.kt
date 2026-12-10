@@ -45,13 +45,65 @@ data class RemoteData<T>(
  */
 class HttpClient(private val userAgent: String = "AetherHome/${BuildConfig.VERSION_NAME} (Android)") {
 
-    suspend fun getText(url: String, timeoutMs: Int = 8_000): NetResult<String> = withContext(Dispatchers.IO) {
-        request(url, timeoutMs) { conn -> conn.inputStream.bufferedReader().use { it.readText() } }
+    suspend fun getText(url: String, timeoutMs: Int = 8_000, headers: Map<String, String> = emptyMap()): NetResult<String> =
+        withContext(Dispatchers.IO) {
+            if (!isAllowed(url, allowLocalHttp = false)) return@withContext NetResult.Err(NetworkError.SECURITY, "Nur HTTPS erlaubt")
+            request(url, timeoutMs, headers = headers) { conn -> conn.inputStream.bufferedReader().use { it.readLimited(MAX_TEXT) } }
+        }
+
+    data class Response(val code: Int, val body: String)
+
+    /**
+     * Allgemeine Anfrage für Konnektoren (Smart Home, Store). HTTP-Fehlercodes werden NICHT als
+     * Exception, sondern als [Response] mit Code geliefert, damit der Konnektor sie erklären kann.
+     * @param allowLocalHttp unverschlüsseltes http nur zu Heimnetz-Adressen (192.168.x.x, *.local …)
+     */
+    suspend fun send(
+        method: String,
+        url: String,
+        headers: Map<String, String> = emptyMap(),
+        body: String? = null,
+        contentType: String = "application/json",
+        allowLocalHttp: Boolean = false,
+        timeoutMs: Int = 8_000,
+    ): NetResult<Response> = withContext(Dispatchers.IO) {
+        if (!isAllowed(url, allowLocalHttp)) {
+            return@withContext NetResult.Err(NetworkError.SECURITY, "Unverschlüsseltes http ist nur im Heimnetz erlaubt")
+        }
+        var conn: HttpURLConnection? = null
+        try {
+            conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                requestMethod = method.uppercase()
+                connectTimeout = timeoutMs
+                readTimeout = timeoutMs
+                instanceFollowRedirects = false // Weiterleitungen könnten Zugangsdaten an fremde Hosts schicken
+                useCaches = false
+                setRequestProperty("User-Agent", userAgent)
+                headers.forEach { (k, v) -> setRequestProperty(k, v) }
+                if (body != null) {
+                    doOutput = true
+                    setRequestProperty("Content-Type", contentType)
+                    outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+                }
+            }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val text = stream?.bufferedReader()?.use { it.readLimited(MAX_TEXT) }.orEmpty()
+            NetResult.Ok(Response(code, text))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            NetResult.Err(classify(e), e.message)
+        } finally {
+            conn?.disconnect()
+        }
     }
 
     /** Lädt atomar herunter (.part-Datei, dann umbenennen) und meldet den Fortschritt 0..1. */
     suspend fun download(url: String, target: File, onProgress: (Float) -> Unit): NetResult<File> =
         withContext(Dispatchers.IO) {
+            if (!isAllowed(url, allowLocalHttp = false)) return@withContext NetResult.Err(NetworkError.SECURITY, "Nur HTTPS erlaubt")
+            target.parentFile?.mkdirs()
             val tmp = File(target.parentFile, target.name + ".part")
             val result = request(url, timeoutMs = 30_000) { conn ->
                 val total = conn.contentLengthLong
@@ -77,7 +129,12 @@ class HttpClient(private val userAgent: String = "AetherHome/${BuildConfig.VERSI
             result
         }
 
-    private inline fun <T> request(url: String, timeoutMs: Int, read: (HttpURLConnection) -> T): NetResult<T> {
+    private inline fun <T> request(
+        url: String,
+        timeoutMs: Int,
+        headers: Map<String, String> = emptyMap(),
+        read: (HttpURLConnection) -> T,
+    ): NetResult<T> {
         var conn: HttpURLConnection? = null
         return try {
             conn = (URL(url).openConnection() as HttpURLConnection).apply {
@@ -86,6 +143,7 @@ class HttpClient(private val userAgent: String = "AetherHome/${BuildConfig.VERSI
                 instanceFollowRedirects = true
                 useCaches = false
                 setRequestProperty("User-Agent", userAgent)
+                headers.forEach { (k, v) -> setRequestProperty(k, v) }
             }
             val code = conn.responseCode
             if (code !in 200..299) NetResult.Err(NetworkError.HTTP, "HTTP $code") else NetResult.Ok(read(conn))
@@ -105,6 +163,49 @@ class HttpClient(private val userAgent: String = "AetherHome/${BuildConfig.VERSI
             NetResult.Err(NetworkError.UNKNOWN, e.message)
         } finally {
             conn?.disconnect()
+        }
+    }
+
+    private fun classify(e: Exception): NetworkError = when (e) {
+        is UnknownHostException, is ConnectException -> NetworkError.OFFLINE
+        is SocketTimeoutException -> NetworkError.TIMEOUT
+        is SSLException -> NetworkError.SECURITY
+        else -> NetworkError.UNKNOWN
+    }
+
+    companion object {
+        private const val MAX_TEXT = 2 * 1024 * 1024
+
+        private fun java.io.Reader.readLimited(max: Int): String {
+            val sb = StringBuilder()
+            val buf = CharArray(8 * 1024)
+            while (sb.length < max) {
+                val n = read(buf)
+                if (n < 0) break
+                sb.appendRange(buf, 0, n)
+            }
+            return sb.toString()
+        }
+
+        /** https immer; http nur, wenn erlaubt UND das Ziel im Heimnetz liegt. */
+        fun isAllowed(url: String, allowLocalHttp: Boolean): Boolean {
+            val u = runCatching { URL(url) }.getOrNull() ?: return false
+            return when (u.protocol.lowercase()) {
+                "https" -> true
+                "http" -> allowLocalHttp && isLocalAddress(u.host)
+                else -> false
+            }
+        }
+
+        fun isLocalAddress(host: String): Boolean {
+            val h = host.lowercase().trim('[', ']')
+            if (h == "localhost" || h.endsWith(".local") || h.endsWith(".lan") || h.endsWith(".home.arpa") || h.endsWith(".fritz.box")) return true
+            val parts = h.split('.').mapNotNull { it.toIntOrNull() }
+            if (parts.size == 4) {
+                val (a, b) = parts
+                return a == 10 || a == 127 || (a == 192 && b == 168) || (a == 172 && b in 16..31) || (a == 169 && b == 254) || (a == 100 && b in 64..127)
+            }
+            return h.startsWith("fd") || h.startsWith("fe80") || h == "::1"
         }
     }
 }

@@ -21,7 +21,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 object SettingsMigrations {
 
     /** Version des Einstellungs-Formats (nicht der App-Version!). */
-    const val CURRENT_SCHEMA = 1
+    const val CURRENT_SCHEMA = 2
 
     val SCHEMA_KEY = intPreferencesKey("settings_schema_version")
 
@@ -29,6 +29,10 @@ object SettingsMigrations {
     private val steps: Map<Int, (androidx.datastore.preferences.core.MutablePreferences) -> Unit> = mapOf(
         // 0 -> 1: Installationen ohne Schema-Marker (Version 0.1.0) – Daten bleiben unverändert, nur Marker setzen.
         0 to { _ -> },
+        // 1 -> 2 (App 0.2.0): neue Einstellungen (Stufen, Automatisierung, Updates) kommen mit Defaults dazu.
+        // Stimmpakete haben ein neues Format (inkl. tokens.txt/espeak-ng-data) – alte Downloads werden
+        // vom VoicePackManager als „nicht installiert“ erkannt; die gewählte Stimme bleibt gespeichert.
+        1 to { _ -> },
         // Beispiel für später:
         // 1 to { p -> p[stringPreferencesKey("place")]?.let { p[stringPreferencesKey("place_name")] = it } },
     )

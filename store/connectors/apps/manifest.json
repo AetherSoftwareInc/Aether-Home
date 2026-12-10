@@ -1,0 +1,252 @@
+{
+  "schemaVersion": 1,
+  "id": "aether.apps",
+  "name": "App-Starter & Dashboard",
+  "version": "1.0.0",
+  "versionCode": 1,
+  "category": "system",
+  "icon": "apps",
+  "author": "Aether Home",
+  "description": "Für den Dashboard-Betrieb auf dem Zweitgerät: Apps als Fenster oder mit Bild-im-Bild-Dashboard starten. Optional erkennt die Kamera lokal, ob jemand im Raum ist – sonst geht es zurück zum Dashboard in den Ruhemodus.",
+  "tags": [
+    "apps",
+    "starten",
+    "dashboard",
+    "echo show",
+    "bild im bild",
+    "fenster",
+    "kamera",
+    "anwesenheit",
+    "ruhemodus",
+    "system"
+  ],
+  "permissions": [
+    "overlay",
+    "camera",
+    "notifications"
+  ],
+  "settings": [
+    {
+      "key": "launch_mode",
+      "label": "Apps starten als",
+      "type": "choice",
+      "default": "pip_dashboard",
+      "options": [
+        {
+          "value": "pip_dashboard",
+          "label": "Vollbild + Mini-Dashboard (Bild-im-Bild)"
+        },
+        {
+          "value": "floating",
+          "label": "Schwebendes Fenster (falls vom Gerät unterstützt)"
+        },
+        {
+          "value": "fullscreen",
+          "label": "Vollbild"
+        }
+      ]
+    },
+    {
+      "key": "presence_enabled",
+      "label": "Anwesenheit per Kamera erkennen",
+      "type": "boolean",
+      "default": "false",
+      "description": "Lokale Bewegungserkennung, keine Bilder werden gespeichert oder gesendet."
+    },
+    {
+      "key": "absence_minutes",
+      "label": "Abwesend nach",
+      "type": "choice",
+      "default": "5",
+      "options": [
+        {
+          "value": "2",
+          "label": "2 Minuten"
+        },
+        {
+          "value": "5",
+          "label": "5 Minuten"
+        },
+        {
+          "value": "10",
+          "label": "10 Minuten"
+        },
+        {
+          "value": "20",
+          "label": "20 Minuten"
+        },
+        {
+          "value": "30",
+          "label": "30 Minuten"
+        }
+      ],
+      "minLevel": 1
+    },
+    {
+      "key": "close_temp_views",
+      "label": "Temporäre Ansichten schließen",
+      "type": "boolean",
+      "default": "true",
+      "description": "Bei Abwesenheit gestartete Apps minimieren und zum Dashboard zurückkehren.",
+      "minLevel": 1
+    },
+    {
+      "key": "sleep_mode",
+      "label": "Ruhemodus bei Abwesenheit",
+      "type": "boolean",
+      "default": "true",
+      "description": "Bildschirmschoner starten und Display stark abdunkeln.",
+      "minLevel": 1
+    },
+    {
+      "key": "camera",
+      "label": "Kamera",
+      "type": "choice",
+      "default": "front",
+      "options": [
+        {
+          "value": "front",
+          "label": "Frontkamera"
+        },
+        {
+          "value": "back",
+          "label": "Rückkamera"
+        }
+      ],
+      "minLevel": 2
+    }
+  ],
+  "actions": [
+    {
+      "id": "launch",
+      "title": "App starten",
+      "icon": "open_in_new",
+      "risk": "medium",
+      "utterances": [
+        "(starte|öffne|oeffne) {app} (im|als) fenster",
+        "(starte|öffne|oeffne) {app}"
+      ],
+      "params": [
+        {
+          "name": "app",
+          "label": "App",
+          "type": "app",
+          "required": true
+        },
+        {
+          "name": "mode",
+          "label": "Modus",
+          "type": "choice",
+          "default": "{setting.launch_mode}",
+          "options": [
+            {
+              "value": "pip_dashboard",
+              "label": "Mit Mini-Dashboard"
+            },
+            {
+              "value": "floating",
+              "label": "Schwebendes Fenster"
+            },
+            {
+              "value": "fullscreen",
+              "label": "Vollbild"
+            }
+          ]
+        }
+      ],
+      "handler": {
+        "type": "builtin",
+        "builtin": "apps.launch"
+      }
+    },
+    {
+      "id": "launch_floating",
+      "title": "App als Fenster starten",
+      "icon": "picture_in_picture",
+      "risk": "medium",
+      "utterances": [
+        "(starte|öffne|oeffne) {app} (im|als) (fenster|schwebendes fenster)"
+      ],
+      "params": [
+        {
+          "name": "app",
+          "label": "App",
+          "type": "app",
+          "required": true
+        }
+      ],
+      "handler": {
+        "type": "builtin",
+        "builtin": "apps.launch",
+        "args": {
+          "mode": "floating"
+        }
+      }
+    },
+    {
+      "id": "return_home",
+      "title": "Zurück zum Dashboard",
+      "icon": "dashboard",
+      "risk": "low",
+      "utterances": [
+        "(zurück|zurueck) zum dashboard",
+        "(zeig|zeige) [das] dashboard",
+        "(schließe|schliesse|schließ) [die] (apps|fenster)"
+      ],
+      "handler": {
+        "type": "builtin",
+        "builtin": "apps.return_home"
+      }
+    },
+    {
+      "id": "presence_on",
+      "title": "Anwesenheitserkennung an",
+      "icon": "sensors",
+      "risk": "medium",
+      "utterances": [
+        "anwesenheitserkennung (an|ein|starten)"
+      ],
+      "handler": {
+        "type": "builtin",
+        "builtin": "presence.set",
+        "args": {
+          "enabled": "true"
+        }
+      }
+    },
+    {
+      "id": "presence_off",
+      "title": "Anwesenheitserkennung aus",
+      "icon": "sensors_off",
+      "risk": "low",
+      "utterances": [
+        "anwesenheitserkennung (aus|stoppen|beenden)"
+      ],
+      "handler": {
+        "type": "builtin",
+        "builtin": "presence.set",
+        "args": {
+          "enabled": "false"
+        }
+      }
+    },
+    {
+      "id": "sleep",
+      "title": "Ruhemodus",
+      "icon": "bedtime",
+      "risk": "low",
+      "utterances": [
+        "ruhemodus",
+        "gute nacht",
+        "bildschirm (aus|dunkel)"
+      ],
+      "handler": {
+        "type": "builtin",
+        "builtin": "presence.sleep"
+      }
+    }
+  ],
+  "changelog": [
+    "1.0.0: Erste Version"
+  ]
+}

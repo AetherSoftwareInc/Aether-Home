@@ -19,7 +19,21 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.ScreenRotation
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -41,6 +55,7 @@ import com.aether.home.core.power.PowerProfile
 import com.aether.home.core.power.PowerProfiles
 import com.aether.home.di.AppContainer
 import com.aether.home.ui.theme.AetherColors
+import com.aether.home.ui.theme.Spacing
 import kotlinx.coroutines.delay
 import java.time.LocalDateTime
 
@@ -72,7 +87,8 @@ fun LandscapeOnly(content: @Composable () -> Unit) {
     } else {
         Box(Modifier.fillMaxSize().background(AetherColors.Background), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(32.dp)) {
-                Text("⟲", fontSize = 64.sp, color = AetherColors.Accent)
+                Icon(Icons.Rounded.ScreenRotation, contentDescription = null, tint = AetherColors.Accent, modifier = Modifier.size(64.dp))
+                Spacer(Modifier.height(Spacing.l))
                 Text(
                     "Aether Home ist für das Querformat gebaut.",
                     style = MaterialTheme.typography.titleLarge,
@@ -110,24 +126,184 @@ fun rememberNow(showSeconds: Boolean): State<LocalDateTime> = produceState(Local
     }
 }
 
+/**
+ * Basis-Karte des Designs: eine Flächen-Ebene, feiner Rand, einheitlicher Innenabstand.
+ * Optional mit Kopfzeile (Icon + Titel + Aktion rechts).
+ */
+@Composable
+fun AetherCard(
+    modifier: Modifier = Modifier,
+    title: String? = null,
+    icon: ImageVector? = null,
+    onClick: (() -> Unit)? = null,
+    trailing: (@Composable RowScope.() -> Unit)? = null,
+    highlighted: Boolean = false,
+    contentPadding: androidx.compose.ui.unit.Dp = Spacing.l,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val shape = RoundedCornerShape(20.dp)
+    Column(
+        modifier = modifier
+            .clip(shape)
+            .background(if (highlighted) AetherColors.SurfaceHigh else AetherColors.Surface)
+            .border(1.dp, if (highlighted) AetherColors.Accent.copy(alpha = 0.45f) else AetherColors.Outline.copy(alpha = 0.6f), shape)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(contentPadding),
+        verticalArrangement = Arrangement.spacedBy(Spacing.s),
+    ) {
+        if (title != null) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                if (icon != null) {
+                    Icon(icon, contentDescription = null, tint = AetherColors.Accent, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(Spacing.s))
+                }
+                Text(
+                    title, style = MaterialTheme.typography.labelLarge, color = AetherColors.TextDim,
+                    modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                trailing?.invoke(this)
+            }
+        }
+        content()
+    }
+}
+
+/** Kompatibilität: ältere Kacheln nutzen weiter [Tile]. */
 @Composable
 fun Tile(
     modifier: Modifier = Modifier,
     title: String,
+    icon: ImageVector? = null,
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
-) {
-    val shape = RoundedCornerShape(22.dp)
-    Column(
-        modifier = modifier
-            .clip(shape)
-            .background(MaterialTheme.colorScheme.surface)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(18.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+) = AetherCard(modifier, title = title, icon = icon, onClick = onClick, content = content)
+
+/** Icon in getönter, abgerundeter Fläche – für Konnektoren, Einstellungsgruppen, Aktionen. */
+@Composable
+fun IconBadge(icon: ImageVector, modifier: Modifier = Modifier, tint: Color = AetherColors.Accent, size: androidx.compose.ui.unit.Dp = 40.dp) {
+    Box(
+        modifier
+            .size(size)
+            .clip(RoundedCornerShape(size * 0.3f))
+            .background(tint.copy(alpha = 0.14f)),
+        contentAlignment = Alignment.Center,
     ) {
-        Text(title.uppercase(), style = MaterialTheme.typography.labelMedium, color = AetherColors.Accent, letterSpacing = 2.sp)
-        content()
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(size * 0.55f))
+    }
+}
+
+/** Kleine Statusanzeige (Pill) mit Icon. */
+@Composable
+fun StatusPill(text: String, icon: ImageVector? = null, color: Color = AetherColors.TextDim, modifier: Modifier = Modifier) {
+    Row(
+        modifier
+            .clip(RoundedCornerShape(50))
+            .background(AetherColors.Surface)
+            .border(1.dp, AetherColors.Outline.copy(alpha = 0.6f), RoundedCornerShape(50))
+            .padding(horizontal = Spacing.m, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+        }
+        Text(text, style = MaterialTheme.typography.labelMedium, color = color, maxLines = 1)
+    }
+}
+
+/** Kleines farbiges Abzeichen („Neu“, „Update“, „Installiert“). */
+@Composable
+fun Badge(text: String, color: Color = AetherColors.Accent) {
+    Text(
+        text,
+        style = MaterialTheme.typography.labelSmall,
+        fontWeight = FontWeight.SemiBold,
+        color = color,
+        modifier = Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(color.copy(alpha = 0.15f))
+            .padding(horizontal = 7.dp, vertical = 2.dp),
+    )
+}
+
+/**
+ * Stufenwahl als Segment-Leiste (z. B. Einfach · Standard · Erweitert · Experte).
+ * Darunter erklärt ein Satz die gewählte Stufe – so sind die Abstufungen verständlich.
+ */
+@Composable
+fun <T> LevelSelector(
+    options: List<T>,
+    selected: T,
+    label: (T) -> String,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier,
+    description: ((T) -> String)? = null,
+) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(AetherColors.Background)
+                .border(1.dp, AetherColors.Outline.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
+                .padding(4.dp)
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            options.forEach { o ->
+                val active = o == selected
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (active) AetherColors.AccentDim else Color.Transparent)
+                        .clickable { onSelect(o) }
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        label(o),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (active) AetherColors.Text else AetherColors.TextDim,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+        description?.let { Text(it(selected), style = MaterialTheme.typography.bodySmall, color = AetherColors.TextDim) }
+    }
+}
+
+/** Einstellungszeile mit Schalter. */
+@Composable
+fun SwitchRow(title: String, checked: Boolean, onChange: (Boolean) -> Unit, subtitle: String? = null, icon: ImageVector? = null, enabled: Boolean = true) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(enabled = enabled) { onChange(!checked) }.padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) {
+            IconBadge(icon, size = 34.dp)
+            Spacer(Modifier.width(Spacing.m))
+        }
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, color = if (enabled) AetherColors.Text else AetherColors.TextFaint)
+            subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = AetherColors.TextDim) }
+        }
+        Switch(checked = checked, onCheckedChange = onChange, enabled = enabled)
+    }
+}
+
+/** Überschrift einer Einstellungsgruppe. */
+@Composable
+fun SectionHeader(title: String, subtitle: String? = null, icon: ImageVector? = null) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = Spacing.s, bottom = Spacing.xs)) {
+        if (icon != null) {
+            IconBadge(icon, size = 36.dp)
+            Spacer(Modifier.width(Spacing.m))
+        }
+        Column {
+            Text(title, style = MaterialTheme.typography.titleLarge)
+            subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = AetherColors.TextDim) }
+        }
     }
 }
 
@@ -138,12 +314,24 @@ fun PlaceholderNote(text: String, modifier: Modifier = Modifier) {
         modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .background(AetherColors.Warn.copy(alpha = 0.10f))
-            .padding(12.dp),
+            .background(AetherColors.Warn.copy(alpha = 0.08f))
+            .border(1.dp, AetherColors.Warn.copy(alpha = 0.25f), RoundedCornerShape(12.dp))
+            .padding(Spacing.m),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("🧩", fontSize = 16.sp)
+        Icon(Icons.Rounded.Extension, contentDescription = "Platzhalter", tint = AetherColors.Warn, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(10.dp))
         Text(text, style = MaterialTheme.typography.bodySmall, color = AetherColors.Warn)
+    }
+}
+
+/** Hinweiszeile mit Icon (Info/Warnung/Erfolg). */
+@Composable
+fun NoteRow(text: String, icon: ImageVector, color: Color = AetherColors.TextDim, modifier: Modifier = Modifier) {
+    Row(modifier, verticalAlignment = Alignment.Top) {
+        Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(16.dp).padding(top = 2.dp))
+        Spacer(Modifier.width(Spacing.s))
+        Text(text, style = MaterialTheme.typography.bodySmall, color = color)
     }
 }
 

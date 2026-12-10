@@ -1,0 +1,164 @@
+{
+  "schemaVersion": 1,
+  "id": "aether.messenger",
+  "name": "Messenger",
+  "version": "1.0.0",
+  "versionCode": 1,
+  "category": "communication",
+  "icon": "forum",
+  "author": "Aether Home",
+  "description": "Nachrichten für Messenger, Telegram, Signal, Threema oder SMS vorbereiten.",
+  "tags": [
+    "nachrichten",
+    "nachricht",
+    "chat",
+    "messenger",
+    "facebook",
+    "telegram",
+    "signal",
+    "threema",
+    "sms",
+    "schreiben",
+    "senden"
+  ],
+  "permissions": [
+    "contacts"
+  ],
+  "requiresApps": [
+    {
+      "package": "com.facebook.orca",
+      "label": "Facebook Messenger"
+    }
+  ],
+  "settings": [
+    {
+      "key": "app",
+      "label": "Messenger-App",
+      "type": "choice",
+      "default": "com.facebook.orca",
+      "options": [
+        {
+          "value": "com.facebook.orca",
+          "label": "Facebook Messenger"
+        },
+        {
+          "value": "org.telegram.messenger",
+          "label": "Telegram"
+        },
+        {
+          "value": "org.thoughtcrime.securesms",
+          "label": "Signal"
+        },
+        {
+          "value": "ch.threema.app",
+          "label": "Threema"
+        }
+      ]
+    },
+    {
+      "key": "country_code",
+      "label": "Ländervorwahl",
+      "type": "text",
+      "default": "49",
+      "minLevel": 2
+    }
+  ],
+  "actions": [
+    {
+      "id": "share_text",
+      "title": "Nachricht vorbereiten",
+      "icon": "send",
+      "risk": "high",
+      "description": "Übergibt den Text an die gewählte Messenger-App; den Chat wählst du dort.",
+      "utterances": [
+        "(schreib|schreibe|sende|schick|schicke) (per|über|ueber|im|mit dem|mit) messenger {text}",
+        "messenger nachricht {text}",
+        "(schreib|schreibe|sende|schick|schicke) (per|über|ueber|mit) (telegram|signal|threema) {text}"
+      ],
+      "params": [
+        {
+          "name": "text",
+          "label": "Nachricht",
+          "type": "text",
+          "required": true
+        }
+      ],
+      "handler": {
+        "type": "intent",
+        "intent": {
+          "action": "android.intent.action.SEND",
+          "type": "text/plain",
+          "package": "{setting.app}",
+          "extras": {
+            "android.intent.extra.TEXT": "{text}"
+          },
+          "fallback": {
+            "action": "android.intent.action.SEND",
+            "type": "text/plain",
+            "chooser": true,
+            "chooserTitle": "Senden mit …",
+            "extras": {
+              "android.intent.extra.TEXT": "{text}"
+            }
+          }
+        }
+      },
+      "response": "Wähle in der App den Chat aus und tippe auf Senden."
+    },
+    {
+      "id": "sms",
+      "title": "SMS an Kontakt",
+      "icon": "sms",
+      "risk": "high",
+      "utterances": [
+        "(schreib|schreibe|sende|schick|schicke) {contact} (eine|per) sms {text}",
+        "sms an {contact} {text}"
+      ],
+      "params": [
+        {
+          "name": "contact",
+          "label": "Kontakt oder Nummer",
+          "type": "contact",
+          "required": true
+        },
+        {
+          "name": "text",
+          "label": "Nachricht",
+          "type": "text",
+          "required": true
+        }
+      ],
+      "handler": {
+        "type": "intent",
+        "intent": {
+          "action": "android.intent.action.SENDTO",
+          "data": "smsto:{contact|digits}",
+          "extras": {
+            "sms_body": "{text}"
+          }
+        }
+      },
+      "response": "Die SMS ist vorbereitet – tippe auf Senden."
+    },
+    {
+      "id": "open",
+      "title": "Messenger öffnen",
+      "icon": "open_in_new",
+      "risk": "low",
+      "utterances": [
+        "(öffne|oeffne|starte) [den] messenger"
+      ],
+      "handler": {
+        "type": "builtin",
+        "builtin": "apps.launch",
+        "args": {
+          "package": "{setting.app}",
+          "mode": "fullscreen"
+        }
+      }
+    }
+  ],
+  "changelog": [
+    "1.0.0: Erste Version"
+  ]
+}

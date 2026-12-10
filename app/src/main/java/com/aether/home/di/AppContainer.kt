@@ -3,15 +3,29 @@ package com.aether.home.di
 import android.app.Application
 import com.aether.home.assistant.AssistantBrain
 import com.aether.home.assistant.LocalRulesBrain
+import com.aether.home.connectors.ActionExecutor
+import com.aether.home.connectors.Builtins
+import com.aether.home.connectors.CalendarAccess
+import com.aether.home.connectors.ConnectorRepository
+import com.aether.home.connectors.ContactResolver
+import com.aether.home.connectors.EmailComposer
+import com.aether.home.connectors.MediaControl
+import com.aether.home.core.power.PowerMode
 import com.aether.home.data.SettingsRepository
 import com.aether.home.data.content.NewsRepository
 import com.aether.home.data.content.WeatherRepository
 import com.aether.home.data.network.ConnectivityMonitor
 import com.aether.home.data.network.HttpClient
+import com.aether.home.media.ImageIndex
 import com.aether.home.moderation.ModerationService
+import com.aether.home.presence.PresenceConfig
+import com.aether.home.presence.PresenceController
+import com.aether.home.system.ActivityBridge
+import com.aether.home.system.AppLauncher
 import com.aether.home.system.IdleController
 import com.aether.home.system.PowerModeController
 import com.aether.home.system.SystemStatusMonitor
+import com.aether.home.update.AppUpdater
 import com.aether.home.voice.tts.VoiceController
 import com.aether.home.voice.tts.VoicePackManager
 import com.aether.home.voice.wakeword.WakeWordController
@@ -23,6 +37,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /** Zentrale Objekt-Erzeugung (manuelle DI). Lebt so lange wie der App-Prozess. */
@@ -42,14 +57,66 @@ class AppContainer(app: Application) {
 
     val moderation = ModerationService(app)
     val voicePacks = VoicePackManager(app, http, connectivity)
-    val voice = VoiceController(app, voicePacks, settings, appScope)
+    /** Neuronale Stimmen: im Sparmodus 1 Thread (weniger Wärme/Akku), sonst 2. */
+    val voice = VoiceController(app, voicePacks, settings, appScope) { if (power.profile.value.mode == PowerMode.ECO) 1 else 2 }
     val wakeWord = WakeWordController(app, settings, power, appScope)
+
+    // ── Dashboard-Betrieb, Konnektoren & Updates ──
+    val bridge = ActivityBridge(app)
+    val launcher = AppLauncher(app, bridge, appScope)
+    val presence = PresenceController(app, idle, launcher)
+    val images = ImageIndex(app, http, appScope)
+    val contacts = ContactResolver(app)
+    val connectors = ConnectorRepository(app, http, connectivity, settings, appScope)
+    val builtins = Builtins(
+        weather, CalendarAccess(app), MediaControl(app), EmailComposer(app), images, launcher,
+        presence = { presence }, connectors = { connectors }, systemStatus = systemStatus,
+    )
+    val executor = ActionExecutor(app, connectors, http, contacts, builtins)
+    val updater = AppUpdater(app, http, connectivity, settings, appScope)
 
     /**
      * PLATZHALTER: Hier das eigentliche KI-Modell einsetzen
      * (lokales LLM via MediaPipe LLM Inference / llama.cpp / Gemini Nano, oder Online-API).
      */
-    val brain: AssistantBrain = LocalRulesBrain(weather)
+    val brain: AssistantBrain = LocalRulesBrain(weather) { detailLevel }
+
+    /** Zuletzt bekannter Detailgrad (für synchrone Abfragen). */
+    @Volatile var detailLevel = com.aether.home.core.settings.DetailLevel.BALANCED
+        private set
+
+    init {
+        appScope.launch {
+            connectors.init()
+            connectors.startAutoUpdates()
+        }
+        updater.startAutoCheck()
+        // Anwesenheitserkennung folgt den Einstellungen des App-Starter-Konnektors.
+        appScope.launch {
+            connectors.installed
+                .map { list ->
+                    val c = list.firstOrNull { it.id == "aether.apps" && it.state.enabled }
+                    if (c == null) PresenceConfig() else PresenceConfig(
+                        enabled = c.setting("presence_enabled") == "true",
+                        absenceMinutes = c.setting("absence_minutes").toIntOrNull()?.coerceIn(1, 120) ?: 5,
+                        closeTemporaryViews = c.setting("close_temp_views") != "false",
+                        sleepMode = c.setting("sleep_mode") != "false",
+                        frontCamera = c.setting("camera") != "back",
+                    )
+                }
+                .distinctUntilChanged()
+                .collect { presence.applyConfig(it) }
+        }
+        appScope.launch { settings.settings.collect { detailLevel = it.detailLevel } }
+        appScope.launch {
+            settings.settings.map { it.screensaverDelayMin }.distinctUntilChanged().collect { min ->
+                idle.overrideTimeoutMs = if (min > 0) min * 60_000L else null
+            }
+        }
+        appScope.launch {
+            power.profile.collect { p -> presence.analysisIntervalMs = if (p.mode == PowerMode.ECO) 2_500 else 1_000 }
+        }
+    }
 
     /** Läuft nur, solange die Activity sichtbar ist (siehe MainActivity.repeatOnLifecycle). */
     suspend fun runWhileForeground(): Unit = coroutineScope {

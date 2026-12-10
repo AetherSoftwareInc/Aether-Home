@@ -1,0 +1,89 @@
+{
+  "schemaVersion": 1,
+  "id": "aether.calendar",
+  "name": "Kalender",
+  "version": "1.0.0",
+  "versionCode": 1,
+  "category": "organization",
+  "icon": "event",
+  "author": "Aether Home",
+  "description": "Termine abrufen und neue Termine im Gerätekalender planen.",
+  "tags": [
+    "kalender",
+    "termin",
+    "termine",
+    "planen",
+    "erinnerung",
+    "organisation",
+    "woche"
+  ],
+  "permissions": [
+    "calendar"
+  ],
+  "actions": [
+    {
+      "id": "today",
+      "title": "Termine heute",
+      "icon": "today",
+      "risk": "low",
+      "utterances": [
+        "(welche|meine) termine [habe ich] heute",
+        "termine heute",
+        "was steht heute an",
+        "habe ich heute termine"
+      ],
+      "handler": {
+        "type": "builtin",
+        "builtin": "calendar.upcoming",
+        "args": {
+          "days": "1"
+        }
+      }
+    },
+    {
+      "id": "upcoming",
+      "title": "Nächste Termine",
+      "icon": "calendar",
+      "risk": "low",
+      "utterances": [
+        "(meine|nächste|naechste) termine",
+        "was steht (diese woche|morgen|demnächst|demnaechst) an",
+        "termine (diese woche|morgen)"
+      ],
+      "handler": {
+        "type": "builtin",
+        "builtin": "calendar.upcoming",
+        "args": {
+          "days": "7"
+        }
+      }
+    },
+    {
+      "id": "create",
+      "title": "Termin planen",
+      "icon": "event_add",
+      "risk": "medium",
+      "description": "Erkennt Zeitangaben wie „morgen um 15 Uhr“ und öffnet den Termin im Kalender.",
+      "utterances": [
+        "(erstelle|plane|notiere|trag|trage) [einen|mir einen] (termin|eintrag) {text}",
+        "neuer termin {text}",
+        "termin {text}"
+      ],
+      "params": [
+        {
+          "name": "text",
+          "label": "Was und wann (z. B. Zahnarzt morgen um 15 Uhr)",
+          "type": "text",
+          "required": true
+        }
+      ],
+      "handler": {
+        "type": "builtin",
+        "builtin": "calendar.create"
+      }
+    }
+  ],
+  "changelog": [
+    "1.0.0: Erste Version"
+  ]
+}

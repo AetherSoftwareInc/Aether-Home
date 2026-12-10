@@ -1,0 +1,249 @@
+package com.aether.home.connectors
+
+import android.Manifest
+import android.net.Uri
+import com.aether.home.core.connectors.GermanDateTime
+import com.aether.home.core.settings.DetailLevel
+import com.aether.home.data.content.Weather
+import com.aether.home.data.content.WeatherCodes
+import com.aether.home.data.content.WeatherRepository
+import com.aether.home.data.network.NetResult
+import com.aether.home.data.network.userMessage
+import com.aether.home.media.ImageIndex
+import com.aether.home.presence.PresenceController
+import com.aether.home.system.AppLauncher
+import com.aether.home.system.LaunchMode
+import com.aether.home.system.LaunchOutcome
+import com.aether.home.system.SystemStatusMonitor
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlin.math.roundToInt
+
+/**
+ * Eingebaute Fähigkeiten, die Manifeste über `"handler": {"type": "builtin", "builtin": "<name>"}` nutzen.
+ * Neue Konnektor-Versionen dürfen diese beliebig kombinieren (eigene Texte, Befehle, Argumente) –
+ * nur eine NEUE Fähigkeit hier erfordert ein App-Update.
+ */
+class Builtins(
+    private val weather: WeatherRepository,
+    private val calendar: CalendarAccess,
+    private val media: MediaControl,
+    private val email: EmailComposer,
+    private val images: ImageIndex,
+    private val launcher: AppLauncher,
+    private val presence: () -> PresenceController,
+    private val connectors: () -> ConnectorRepository,
+    private val systemStatus: SystemStatusMonitor,
+) {
+    companion object {
+        val SUPPORTED = setOf(
+            "weather.current", "weather.forecast", "weather.place",
+            "email.compose",
+            "calendar.upcoming", "calendar.create",
+            "media.key", "media.volume",
+            "images.search", "images.index",
+            "apps.launch", "apps.return_home",
+            "presence.set", "presence.sleep",
+        )
+        private val DAY = DateTimeFormatter.ofPattern("EEEE, d. MMMM", Locale.GERMAN)
+        private val TIME = DateTimeFormatter.ofPattern("HH:mm", Locale.GERMAN)
+    }
+
+    suspend fun run(name: String, call: ActionCall): ActionResult = when (name) {
+        "weather.current" -> weatherCurrent(call)
+        "weather.forecast" -> weatherForecast(call)
+        "weather.place" -> weatherPlace(call)
+        "email.compose" -> emailCompose(call)
+        "calendar.upcoming" -> calendarUpcoming(call)
+        "calendar.create" -> calendar.create(call.arg("text"))
+            ?.let { ActionResult.Done("Ich habe den Termin $it vorbereitet – bitte in der Kalender-App speichern.") }
+            ?: ActionResult.Failed("Keine Kalender-App gefunden.")
+        "media.key" -> if (media.key(call.arg("key"))) ActionResult.Done(
+            when (call.arg("key")) { "next" -> "Nächster Titel."; "previous" -> "Vorheriger Titel."; else -> if (media.isMusicActive()) "Pausiert." else "Wiedergabe läuft." },
+        ) else ActionResult.Failed("Unbekannte Medientaste.")
+        "media.volume" -> { media.volume(call.arg("direction")); ActionResult.Done(if (call.arg("direction") == "down") "Leiser." else "Lauter.") }
+        "images.search" -> imageSearch(call)
+        "images.index" -> imageIndex(call)
+        "apps.launch" -> appLaunch(call)
+        "apps.return_home" -> { launcher.returnToDashboard(); ActionResult.Done("Zurück zum Dashboard.") }
+        "presence.set" -> presenceSet(call)
+        "presence.sleep" -> { presence().sleepNow(); ActionResult.Done("Gute Nacht – ich gehe in den Ruhemodus.") }
+        else -> ActionResult.Failed("Die Fähigkeit „$name“ benötigt ein App-Update.")
+    }
+
+    // ───────────── Wetter ─────────────
+
+    private suspend fun currentWeather(): Weather? {
+        weather.refresh(maxAgeMs = 10 * 60_000L)
+        return weather.state.value.data
+    }
+
+    private fun describeNow(w: Weather, detail: DetailLevel): String {
+        val look = WeatherCodes.describe(w.code)
+        val t = w.temperatureC.roundToInt()
+        val today = w.daily.firstOrNull()
+        return when (detail) {
+            DetailLevel.BRIEF -> "$t Grad, ${look.text.lowercase()}."
+            DetailLevel.BALANCED -> "In ${w.place} sind es $t Grad, ${look.text.lowercase()}." +
+                (today?.let { " Heute ${it.minC.roundToInt()} bis ${it.maxC.roundToInt()} Grad." } ?: "")
+            DetailLevel.DETAILED, DetailLevel.TECHNICAL -> buildString {
+                append("In ${w.place} sind es $t Grad, gefühlt ${w.apparentC.roundToInt()}, ${look.text.lowercase()}.")
+                today?.let { append(" Heute ${it.minC.roundToInt()} bis ${it.maxC.roundToInt()} Grad, Sonnenuntergang ${it.sunset} Uhr.") }
+                append(" Wind ${w.windKmh.roundToInt()} km/h")
+                if (w.humidity >= 0) append(", Luftfeuchte ${w.humidity} %")
+                append('.')
+                if (detail == DetailLevel.TECHNICAL) append(" Quelle: Open-Meteo, WMO-Code ${w.code}.")
+            }
+        }
+    }
+
+    private fun describeDay(w: Weather, date: LocalDate, detail: DetailLevel): String? {
+        val d = w.daily.firstOrNull { it.date == date } ?: return null
+        val label = when (date) {
+            LocalDate.now() -> "Heute"
+            LocalDate.now().plusDays(1) -> "Morgen"
+            else -> date.format(DAY).replaceFirstChar { it.uppercase() }
+        }
+        val look = WeatherCodes.describe(d.code)
+        return when (detail) {
+            DetailLevel.BRIEF -> "$label ${d.maxC.roundToInt()} Grad, ${look.text.lowercase()}."
+            else -> "$label in ${w.place}: ${look.text}, ${d.minC.roundToInt()} bis ${d.maxC.roundToInt()} Grad." +
+                if (detail >= DetailLevel.DETAILED) " Sonne von ${d.sunrise} bis ${d.sunset} Uhr." else ""
+        }
+    }
+
+    private suspend fun weatherCurrent(call: ActionCall): ActionResult {
+        val w = currentWeather() ?: return ActionResult.Failed(weather.state.value.error?.userMessage() ?: "Keine Wetterdaten verfügbar.")
+        val lines = if (call.detail >= DetailLevel.DETAILED) w.daily.drop(1).take(3).mapNotNull { describeDay(w, it.date, DetailLevel.BRIEF) } else emptyList()
+        return ActionResult.Done(describeNow(w, call.detail), lines = lines)
+    }
+
+    private suspend fun weatherForecast(call: ActionCall): ActionResult {
+        val w = currentWeather() ?: return ActionResult.Failed(weather.state.value.error?.userMessage() ?: "Keine Wetterdaten verfügbar.")
+        val whenText = call.arg("when")
+        val date = GermanDateTime.parse(whenText, LocalDateTime.now())?.dateTime?.toLocalDate()
+        if (date == null) {
+            val week = w.daily.take(if (call.detail == DetailLevel.BRIEF) 3 else 7).mapNotNull { describeDay(w, it.date, DetailLevel.BRIEF) }
+            return ActionResult.Done("Die Aussichten für ${w.place}:", lines = week)
+        }
+        return describeDay(w, date, call.detail)?.let { ActionResult.Done(it) }
+            ?: ActionResult.Failed("Für ${date.format(DAY)} habe ich noch keine Vorhersage (maximal 7 Tage).")
+    }
+
+    private suspend fun weatherPlace(call: ActionCall): ActionResult {
+        val name = GermanDateTime.stripDateWords(call.arg("place")).ifBlank { call.arg("place") }
+        val place = when (val g = weather.geocode(name)) {
+            is NetResult.Err -> return ActionResult.Failed("Ortssuche nicht möglich: ${g.error.userMessage()}")
+            is NetResult.Ok -> g.value ?: return ActionResult.Failed("Ich kenne keinen Ort „$name“.")
+        }
+        return when (val r = weather.fetchFor(place)) {
+            is NetResult.Err -> ActionResult.Failed("Wetter für ${place.name} nicht abrufbar: ${r.error.userMessage()}")
+            is NetResult.Ok -> {
+                val date = GermanDateTime.parse(call.arg("place"), LocalDateTime.now())?.dateTime?.toLocalDate()
+                val text = date?.takeIf { it != LocalDate.now() }?.let { describeDay(r.value, it, call.detail) } ?: describeNow(r.value, call.detail)
+                ActionResult.Done(text)
+            }
+        }
+    }
+
+    // ───────────── E-Mail ─────────────
+
+    private suspend fun emailCompose(call: ActionCall): ActionResult {
+        val attachments = mutableListOf<Uri>()
+        call.arg("attachments").lines().map { it.trim() }.filter { it.startsWith("content://") }.forEach { attachments += Uri.parse(it) }
+        val query = call.arg("image_query")
+        if (query.isNotBlank()) {
+            if (!images.hasPermission()) return ActionResult.NeedsPermission(images.permissionToRequest(), "Um passende Fotos anzuhängen, brauche ich Zugriff auf deine Bilder.")
+            val max = call.arg("max_images").toIntOrNull()?.coerceIn(1, 20) ?: 5
+            val hits = images.search(query, max)
+            if (hits.isEmpty()) return ActionResult.Failed("Ich habe keine Fotos zu „$query“ gefunden." + imageHint(query))
+            attachments += hits.map { it.uri }
+        }
+        val signature = call.arg("setting.signature")
+        val body = listOf(call.arg("text"), signature).filter { it.isNotBlank() }.joinToString("\n\n")
+        val to = call.arg("to").ifBlank { call.arg("setting.default_to") }
+        val subject = call.arg("subject").ifBlank { if (query.isNotBlank()) "Fotos: $query" else "" }
+        return if (email.compose(to, subject, body, attachments)) {
+            ActionResult.Done(
+                call.action.response ?: "Die E-Mail ist vorbereitet.",
+                lines = if (attachments.isNotEmpty()) listOf("${attachments.size} Anhang/Anhänge") else emptyList(),
+            )
+        } else ActionResult.Failed("Keine E-Mail-App gefunden.")
+    }
+
+    // ───────────── Kalender ─────────────
+
+    private suspend fun calendarUpcoming(call: ActionCall): ActionResult {
+        if (!calendar.hasPermission()) return ActionResult.NeedsPermission(Manifest.permission.READ_CALENDAR, "Damit ich deine Termine vorlesen kann, brauche ich Zugriff auf den Kalender.")
+        val days = call.arg("days").toIntOrNull()?.coerceIn(1, 31) ?: 1
+        val events = calendar.upcoming(days)
+        if (events.isEmpty()) return ActionResult.Done(if (days <= 1) "Heute stehen keine Termine mehr an." else "In den nächsten $days Tagen sind keine Termine eingetragen.")
+        val lines = events.map { e ->
+            val time = if (e.allDay) "ganztägig" else e.begin.format(TIME) + " Uhr"
+            val day = if (days <= 1) "" else e.begin.format(DateTimeFormatter.ofPattern("EE d.M.", Locale.GERMAN)) + " "
+            val where = if (call.detail >= DetailLevel.DETAILED && e.location.isNotBlank()) " – ${e.location}" else ""
+            "$day$time: ${e.title}$where"
+        }
+        val head = when (events.size) { 1 -> "Ein Termin:"; else -> "${events.size} Termine:" }
+        return ActionResult.Done(if (call.detail == DetailLevel.BRIEF) "$head ${lines.first()}" else head, lines = if (call.detail == DetailLevel.BRIEF) emptyList() else lines)
+    }
+
+    // ───────────── Bilder ─────────────
+
+    private fun imageHint(query: String): String =
+        if (!images.modelInstalled) " Tipp: Im Store bei „Lokale Bildersuche“ die Motiv-Analyse starten, dann finde ich auch Motive wie „$query“." else ""
+
+    private suspend fun imageSearch(call: ActionCall): ActionResult {
+        if (!images.hasPermission()) return ActionResult.NeedsPermission(images.permissionToRequest(), "Für die Bildersuche brauche ich Zugriff auf deine Fotos. Sie bleiben auf dem Gerät.")
+        val q = call.arg("query")
+        val hits = images.search(q, 30)
+        if (hits.isEmpty()) return ActionResult.Done("Keine Fotos zu „$q“ gefunden." + imageHint(q))
+        return ActionResult.Done("${hits.size} Fotos zu „$q“ gefunden.", images = hits)
+    }
+
+    private fun imageIndex(call: ActionCall): ActionResult {
+        if (!images.hasPermission()) return ActionResult.NeedsPermission(images.permissionToRequest(), "Für die Motiv-Analyse brauche ich Zugriff auf deine Fotos. Sie bleiben auf dem Gerät.")
+        val onlyCharging = call.arg("setting.only_charging") != "false"
+        val max = call.arg("setting.max_images").toIntOrNull()?.coerceIn(100, 50_000) ?: 3000
+        images.startIndexing(call.arg("model_url"), max, threads = 2) { onlyCharging && !systemStatus.status.value.charging }
+        return ActionResult.Done(
+            "Motiv-Analyse gestartet. Sie läuft komplett auf dem Gerät" + if (onlyCharging) ", nur während das Gerät lädt." else ".",
+        )
+    }
+
+    // ───────────── Apps & Anwesenheit ─────────────
+
+    private suspend fun appLaunch(call: ActionCall): ActionResult {
+        val pkgArg = call.arg("package")
+        val target = if (pkgArg.isNotBlank()) {
+            pkgArg
+        } else {
+            val q = call.arg("app")
+            launcher.find(q)?.packageName ?: return ActionResult.Failed("Ich finde keine App „$q“.")
+        }
+        val appsConnector = connectors().get("aether.apps")
+        val modeId = call.arg("mode").ifBlank { appsConnector?.setting("launch_mode").orEmpty() }
+        return when (val r = launcher.launch(target, LaunchMode.of(modeId))) {
+            is LaunchOutcome.Started -> ActionResult.Done(
+                buildString {
+                    append("${r.app.label} startet")
+                    append(when (r.mode) { LaunchMode.FLOATING -> " im Fenster."; LaunchMode.PIP_DASHBOARD -> " – das Dashboard bleibt als Mini-Fenster sichtbar."; LaunchMode.FULLSCREEN -> "." })
+                    r.note?.let { append(" $it") }
+                },
+            )
+            is LaunchOutcome.NotFound -> ActionResult.Failed("Die App ist nicht installiert.")
+            is LaunchOutcome.Failed -> ActionResult.Failed("Start fehlgeschlagen: ${r.reason}")
+        }
+    }
+
+    private suspend fun presenceSet(call: ActionCall): ActionResult {
+        val enable = call.arg("enabled") == "true"
+        if (enable && !presence().hasCameraPermission()) {
+            return ActionResult.NeedsPermission(Manifest.permission.CAMERA, "Für die Anwesenheitserkennung brauche ich die Kamera. Es werden keine Bilder gespeichert oder gesendet.")
+        }
+        connectors().setSetting("aether.apps", "presence_enabled", enable.toString())
+        return ActionResult.Done(if (enable) "Anwesenheitserkennung ist an. Ist länger niemand im Raum, gehe ich in den Ruhemodus." else "Anwesenheitserkennung ist aus.")
+    }
+}

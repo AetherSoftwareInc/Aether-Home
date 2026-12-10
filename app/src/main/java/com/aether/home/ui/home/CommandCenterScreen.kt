@@ -17,14 +17,28 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.rounded.Battery5Bar
+import androidx.compose.material.icons.rounded.BatteryChargingFull
+import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.Eco
+import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.Gavel
+import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.Newspaper
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Sensors
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.Balance
+import androidx.compose.material.icons.rounded.Wallpaper
+import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -34,7 +48,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,57 +59,58 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.aether.home.assistant.AssistantViewModel
+import com.aether.home.core.power.PowerMode
 import com.aether.home.data.content.WeatherCodes
 import com.aether.home.data.network.userMessage
+import com.aether.home.ui.components.AetherCard
+import com.aether.home.ui.components.AetherIcons
+import com.aether.home.ui.components.Badge
+import com.aether.home.ui.components.IconBadge
 import com.aether.home.ui.components.LocalAppContainer
 import com.aether.home.ui.components.LocalPowerProfile
 import com.aether.home.ui.components.PlaceholderNote
-import com.aether.home.ui.components.Tile
+import com.aether.home.ui.components.StatusPill
 import com.aether.home.ui.components.rememberNow
 import com.aether.home.ui.theme.AetherColors
+import com.aether.home.ui.theme.Spacing
+import com.aether.home.update.UpdateState
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlin.math.roundToInt
 
 private val HM: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+private val DAY: DateTimeFormatter = DateTimeFormatter.ofPattern("EEEE, d. MMMM", Locale.GERMAN)
+private val WD: DateTimeFormatter = DateTimeFormatter.ofPattern("EE", Locale.GERMAN)
 
 /**
  * Hauptbildschirm im Querformat:
- *  ┌ Statusleiste (Menü-Icon links, Uhr/Netz/Energie/Akku rechts) ──────────────┐
- *  │ Assistent-Panel (Chat + Mikrofon)          │ Wetter │ Nachrichten │ Aktionen │
- *  └─────────────────────────────────────────────┴───────────────────────────────┘
+ *  ┌ Statusleiste (Menü links · Status-Pills · Uhr rechts) ─────────────────────────┐
+ *  │ Assistent (Chat, Mikrofon, Bestätigungen)   │ Wetter │ Nachrichten │ Store/Schoner │
+ *  └─────────────────────────────────────────────┴────────────────────────────────────┘
  */
 @Composable
-fun CommandCenterScreen(onOpenSettings: () -> Unit, onOpenLegal: () -> Unit) {
+fun CommandCenterScreen(onOpenSettings: () -> Unit, onOpenLegal: () -> Unit, onOpenStore: (String?) -> Unit) {
     val c = LocalAppContainer.current
     val vm: AssistantViewModel = viewModel(factory = AssistantViewModel.factory(c))
     val online by c.connectivity.isOnline.collectAsStateWithLifecycle()
 
-    Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 10.dp)) {
-        StatusStrip(
-            onOpenSettings = onOpenSettings,
-            onOpenLegal = onOpenLegal,
-            onStartScreensaver = { c.idle.showScreensaverNow() },
-        )
+    Column(Modifier.fillMaxSize().padding(horizontal = Spacing.xl, vertical = Spacing.m)) {
+        StatusStrip(onOpenSettings = onOpenSettings, onOpenLegal = onOpenLegal, onOpenStore = { onOpenStore(null) })
         if (!online) OfflineBanner()
         Row(
-            Modifier.weight(1f).fillMaxWidth().padding(top = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            Modifier.weight(1f).fillMaxWidth().padding(top = Spacing.m),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.l),
         ) {
-            AssistantPanel(vm, Modifier.weight(1.35f).fillMaxHeight())
-            Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                WeatherTile(Modifier.weight(1f).fillMaxWidth())
-                NewsTile(Modifier.weight(1.1f).fillMaxWidth())
-                Row(Modifier.weight(0.7f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Tile(Modifier.weight(1f).fillMaxHeight(), title = "Bildschirmschoner", onClick = { c.idle.showScreensaverNow() }) {
-                        Text("20 Karten · jetzt starten", color = AetherColors.TextDim)
-                    }
-                    Tile(Modifier.weight(1f).fillMaxHeight(), title = "Module") {
-                        // PLATZHALTER: Mini-Apps / Smart-Home / Medien als weitere Compose-Screens einhängen.
-                        Text("Smart-Home, Medien … (Platzhalter)", color = AetherColors.TextDim, maxLines = 2)
-                    }
+            AssistantPanel(vm, Modifier.weight(1.3f).fillMaxHeight(), onOpenConnector = onOpenStore)
+            Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
+                WeatherTile(Modifier.weight(1.05f).fillMaxWidth())
+                NewsTile(Modifier.weight(1f).fillMaxWidth())
+                Row(Modifier.weight(0.62f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
+                    StoreTile(Modifier.weight(1f).fillMaxHeight()) { onOpenStore(null) }
+                    QuickTile(Modifier.weight(1f).fillMaxHeight(), Icons.Rounded.Wallpaper, "Bildschirmschoner", "20 Karten") { c.idle.showScreensaverNow() }
                 }
             }
         }
@@ -104,14 +118,16 @@ fun CommandCenterScreen(onOpenSettings: () -> Unit, onOpenLegal: () -> Unit) {
 }
 
 @Composable
-private fun StatusStrip(onOpenSettings: () -> Unit, onOpenLegal: () -> Unit, onStartScreensaver: () -> Unit) {
+private fun StatusStrip(onOpenSettings: () -> Unit, onOpenLegal: () -> Unit, onOpenStore: () -> Unit) {
     val c = LocalAppContainer.current
     val profile = LocalPowerProfile.current
     val online by c.connectivity.isOnline.collectAsStateWithLifecycle()
     val status by c.systemStatus.status.collectAsStateWithLifecycle()
+    val presence by c.presence.ui.collectAsStateWithLifecycle()
+    val update by c.updater.state.collectAsStateWithLifecycle()
     var menuOpen by remember { mutableStateOf(false) }
 
-    Row(Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
         Box {
             // Helles, kontrastreiches Menü-Icon (weiß auf hellem Kreis + Rand) – auch aus Entfernung gut sichtbar.
             IconButton(
@@ -121,65 +137,58 @@ private fun StatusStrip(onOpenSettings: () -> Unit, onOpenLegal: () -> Unit, onS
                     .background(Color.White.copy(alpha = 0.16f), CircleShape)
                     .border(1.5.dp, Color.White.copy(alpha = 0.85f), CircleShape),
             ) {
-                Icon(Icons.Default.Menu, contentDescription = "Menü öffnen", tint = Color.White, modifier = Modifier.size(28.dp))
+                Icon(Icons.Rounded.Menu, contentDescription = "Menü öffnen", tint = Color.White, modifier = Modifier.size(28.dp))
             }
             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                DropdownMenuItem(
-                    text = { Text("Einstellungen") },
-                    leadingIcon = { Icon(Icons.Default.Settings, null) },
-                    onClick = { menuOpen = false; onOpenSettings() },
-                )
-                DropdownMenuItem(
-                    text = { Text("Bildschirmschoner starten") },
-                    leadingIcon = { Icon(Icons.Default.Star, null) },
-                    onClick = { menuOpen = false; onStartScreensaver() },
-                )
-                DropdownMenuItem(
-                    text = { Text("Inhalte aktualisieren") },
-                    leadingIcon = { Icon(Icons.Default.Refresh, null) },
-                    onClick = {
-                        menuOpen = false
-                        c.appScope.launch { c.weather.refresh(force = true); c.news.refresh(force = true) }
-                    },
-                )
-                DropdownMenuItem(
-                    text = { Text("Nutzungsregeln & Datenschutz") },
-                    leadingIcon = { Icon(Icons.Default.Info, null) },
-                    onClick = { menuOpen = false; onOpenLegal() },
-                )
+                MenuItem("Einstellungen", Icons.Rounded.Settings) { menuOpen = false; onOpenSettings() }
+                MenuItem("Konnektoren-Store", Icons.Rounded.Extension) { menuOpen = false; onOpenStore() }
+                HorizontalDivider(color = AetherColors.Outline)
+                MenuItem("Bildschirmschoner starten", Icons.Rounded.Wallpaper) { menuOpen = false; c.idle.showScreensaverNow() }
+                MenuItem("Ruhemodus", Icons.Rounded.Bedtime) { menuOpen = false; c.presence.sleepNow() }
+                MenuItem("Inhalte aktualisieren", Icons.Rounded.Refresh) {
+                    menuOpen = false
+                    c.appScope.launch { c.weather.refresh(force = true); c.news.refresh(force = true) }
+                }
+                HorizontalDivider(color = AetherColors.Outline)
+                MenuItem("Nutzungsregeln & Datenschutz", Icons.Rounded.Gavel) { menuOpen = false; onOpenLegal() }
             }
         }
-        Spacer(Modifier.width(14.dp))
-        Text("AETHER", style = MaterialTheme.typography.titleMedium, letterSpacing = 5.sp, color = AetherColors.Accent)
+        Spacer(Modifier.width(Spacing.l))
+        Column {
+            Text("AETHER", style = MaterialTheme.typography.titleMedium, letterSpacing = 6.sp, color = AetherColors.Accent)
+            val now by rememberNow(showSeconds = false)
+            Text(now.format(DAY), style = MaterialTheme.typography.labelMedium, color = AetherColors.TextDim)
+        }
         Spacer(Modifier.weight(1f))
 
-        StatusChip(profile.mode.label)
-        Spacer(Modifier.width(10.dp))
-        StatusChip(if (online) "● Online" else "○ Offline", color = if (online) AetherColors.Ok else AetherColors.Warn)
-        Spacer(Modifier.width(10.dp))
-        status.batteryPercent?.let { StatusChip("${if (status.charging) "⚡" else "🔋"} $it %") }
-        Spacer(Modifier.width(14.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s), verticalAlignment = Alignment.CenterVertically) {
+            if (update is UpdateState.Available || update is UpdateState.ReadyToInstall) {
+                StatusPill("Update", Icons.Rounded.SystemUpdate, AetherColors.Accent2)
+            }
+            if (presence.running) {
+                StatusPill(if (presence.present) "Anwesend" else "Niemand da", Icons.Rounded.Sensors, if (presence.present) AetherColors.Ok else AetherColors.TextDim)
+            }
+            StatusPill(
+                profile.mode.label,
+                when (profile.mode) { PowerMode.PERFORMANCE -> Icons.Rounded.Bolt; PowerMode.BALANCED -> Icons.Rounded.Balance; PowerMode.ECO -> Icons.Rounded.Eco },
+            )
+            StatusPill(if (online) "Online" else "Offline", if (online) Icons.Rounded.Wifi else Icons.Rounded.CloudOff, if (online) AetherColors.Ok else AetherColors.Warn)
+            status.batteryPercent?.let { StatusPill("$it %", if (status.charging) Icons.Rounded.BatteryChargingFull else Icons.Rounded.Battery5Bar) }
+        }
+        Spacer(Modifier.width(Spacing.l))
         Clock()
     }
 }
 
 @Composable
-private fun Clock() {
-    val now by rememberNow(showSeconds = false)
-    Text(now.format(HM), style = MaterialTheme.typography.headlineSmall)
+private fun MenuItem(text: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) {
+    DropdownMenuItem(text = { Text(text) }, leadingIcon = { Icon(icon, null, tint = AetherColors.TextDim) }, onClick = onClick)
 }
 
 @Composable
-private fun StatusChip(text: String, color: Color = AetherColors.TextDim) {
-    Text(
-        text,
-        style = MaterialTheme.typography.labelLarge,
-        color = color,
-        modifier = Modifier
-            .clip(RoundedCornerShape(50))
-            .background(AetherColors.Surface)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-    )
+private fun Clock() {
+    val now by rememberNow(showSeconds = false)
+    Text(now.format(HM), style = MaterialTheme.typography.headlineMedium)
 }
 
 @Composable
@@ -189,11 +198,14 @@ private fun OfflineBanner() {
         Modifier
             .fillMaxWidth()
             .padding(top = 6.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(AetherColors.Warn.copy(alpha = 0.12f))
-            .padding(horizontal = 14.dp, vertical = 6.dp),
+            .clip(RoundedCornerShape(14.dp))
+            .background(AetherColors.Warn.copy(alpha = 0.08f))
+            .border(1.dp, AetherColors.Warn.copy(alpha = 0.25f), RoundedCornerShape(14.dp))
+            .padding(horizontal = Spacing.l, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        Icon(Icons.Rounded.CloudOff, null, tint = AetherColors.Warn, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(Spacing.m))
         Text(
             "Offline – lokale Funktionen laufen weiter, Online-Inhalte werden bei Verbindung automatisch aktualisiert.",
             color = AetherColors.Warn,
@@ -210,17 +222,26 @@ private fun OfflineBanner() {
 private fun WeatherTile(modifier: Modifier) {
     val c = LocalAppContainer.current
     val state by c.weather.state.collectAsStateWithLifecycle()
-    Tile(modifier, title = "Wetter", onClick = { c.appScope.launch { c.weather.refresh(force = true) } }) {
+    AetherCard(modifier, title = "Wetter", icon = Icons.Rounded.WbSunny, onClick = { c.appScope.launch { c.weather.refresh(force = true) } }) {
         val w = state.data
         when {
             w != null -> {
                 val look = WeatherCodes.describe(w.code)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(look.emoji, fontSize = 40.sp)
-                    Spacer(Modifier.width(12.dp))
-                    Column {
+                    Icon(AetherIcons.weather(look.kind), contentDescription = look.text, tint = AetherColors.Accent, modifier = Modifier.size(52.dp))
+                    Spacer(Modifier.width(Spacing.l))
+                    Column(Modifier.weight(1f)) {
                         Text("${w.temperatureC.roundToInt()}°", style = MaterialTheme.typography.displaySmall)
-                        Text("${look.text} · ${w.place}", color = AetherColors.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("${look.text} · ${w.place}", color = AetherColors.TextDim, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s), modifier = Modifier.fillMaxWidth()) {
+                    w.daily.drop(1).take(4).forEach { d ->
+                        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(d.date.format(WD), style = MaterialTheme.typography.labelMedium, color = AetherColors.TextDim)
+                            Icon(AetherIcons.weather(WeatherCodes.describe(d.code).kind), null, tint = AetherColors.TextDim, modifier = Modifier.size(20.dp))
+                            Text("${d.maxC.roundToInt()}° ${d.minC.roundToInt()}°", style = MaterialTheme.typography.labelMedium)
+                        }
                     }
                 }
                 state.error?.let {
@@ -238,11 +259,15 @@ private fun WeatherTile(modifier: Modifier) {
 private fun NewsTile(modifier: Modifier) {
     val c = LocalAppContainer.current
     val state by c.news.state.collectAsStateWithLifecycle()
-    Tile(modifier, title = "Nachrichten", onClick = { c.appScope.launch { c.news.refresh(force = true) } }) {
+    AetherCard(modifier, title = "Nachrichten", icon = Icons.Rounded.Newspaper, onClick = { c.appScope.launch { c.news.refresh(force = true) } }) {
         val items = state.data
         when {
             !items.isNullOrEmpty() -> items.take(3).forEach { h ->
-                Text("• ${h.title}", maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                Row {
+                    Box(Modifier.padding(top = 8.dp).size(5.dp).background(AetherColors.Accent, CircleShape))
+                    Spacer(Modifier.width(Spacing.s))
+                    Text(h.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                }
             }
             state.loading -> CircularProgressIndicator(Modifier.size(28.dp))
             state.error != null -> Text("${state.error?.userMessage()} – tippen zum Wiederholen", color = AetherColors.Warn)
@@ -251,3 +276,40 @@ private fun NewsTile(modifier: Modifier) {
     }
 }
 
+@Composable
+private fun StoreTile(modifier: Modifier, onClick: () -> Unit) {
+    val c = LocalAppContainer.current
+    val installed by c.connectors.installed.collectAsStateWithLifecycle()
+    val store by c.connectors.store.collectAsStateWithLifecycle()
+    val updates = store.items.count { it.updateAvailable }
+    val newActions = installed.sumOf { it.state.newActions.size }
+    AetherCard(modifier, onClick = onClick) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconBadge(Icons.Rounded.Extension, size = 38.dp)
+            Spacer(Modifier.width(Spacing.m))
+            Column(Modifier.weight(1f)) {
+                Text("Konnektoren", style = MaterialTheme.typography.titleSmall)
+                Text("${installed.size} installiert", style = MaterialTheme.typography.bodySmall, color = AetherColors.TextDim)
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (updates > 0) Badge("$updates Update", AetherColors.Accent2)
+            if (newActions > 0) Badge("$newActions neu", AetherColors.Warn)
+            if (updates == 0 && newActions == 0) Badge("Store öffnen", AetherColors.Accent)
+        }
+    }
+}
+
+@Composable
+private fun QuickTile(modifier: Modifier, icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
+    AetherCard(modifier, onClick = onClick) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconBadge(icon, size = 38.dp, tint = AetherColors.Accent2)
+            Spacer(Modifier.width(Spacing.m))
+            Column {
+                Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = AetherColors.TextDim)
+            }
+        }
+    }
+}
