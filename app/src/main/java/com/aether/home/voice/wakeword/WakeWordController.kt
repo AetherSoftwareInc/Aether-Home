@@ -1,5 +1,6 @@
 package com.aether.home.voice.wakeword
 
+import android.util.Log
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
@@ -150,10 +151,12 @@ class WakeWordController(
                         !c.mic -> _state.value = WakeState.NO_PERMISSION
                         !c.allowedByPower -> _state.value = WakeState.PAUSED_BY_POWER_MODE
                         spotter.isAvailable -> {
-                            val input = audioRouter?.input ?: kotlinx.coroutines.flow.flowOf(null)
+                            val input = (audioRouter?.input ?: kotlinx.coroutines.flow.flowOf(null))
+                                .distinctUntilChanged { a, b -> a?.id == b?.id }
                             val keyword = profile.map { it.spotterTag }.distinctUntilChanged()
                             combine(spotter.playbackMode, input, keyword, ::Triple)
                                 .collectLatest { (mode, device, tag) ->
+                                Log.d("AetherKws", "Spotter (neu) gestartet: $tag, $mode, Mikro=${device?.type}")
                                 _state.value = WakeState.LISTENING_OFFLINE
                                 spotterLoop(c.sensitivity, mode, device, tag)
                                 if (source.isAvailable) {
@@ -171,6 +174,49 @@ class WakeWordController(
                 }
         } finally {
             mainHandler.post { source.destroy() } // Mikrofon-Dienst beim Verlassen freigeben
+        }
+    }
+
+    /**
+     * Nur Testbuilds: nimmt [seconds] Sekunden Rohaudio vom eingebauten Mikro auf (für das Training
+     * eines eigenen Aktivierungswort-Modells). Datei bleibt auf dem Gerät: files/kws_train/.
+     * Gibt die Datei zurück oder null (keine Berechtigung / Mikro belegt).
+     */
+    @android.annotation.SuppressLint("MissingPermission")
+    suspend fun recordTrainingClip(seconds: Int, label: String): java.io.File? {
+        if (privacy || !hasMicPermission()) return null
+        paused.value = true
+        try {
+            delay(300) // Spotter gibt das Mikro frei
+            return withContext(Dispatchers.IO) {
+                val sr = KeywordSpotterEngine.SAMPLE_RATE
+                val minBuf = android.media.AudioRecord.getMinBufferSize(sr, android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT)
+                val rec = runCatching {
+                    android.media.AudioRecord(android.media.MediaRecorder.AudioSource.MIC, sr, android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT, minBuf * 4)
+                }.getOrNull() ?: return@withContext null
+                if (rec.state != android.media.AudioRecord.STATE_INITIALIZED) { rec.release(); return@withContext null }
+                val pcm = ShortArray(sr * seconds)
+                try {
+                    rec.startRecording()
+                    var off = 0
+                    while (off < pcm.size && currentCoroutineContext().isActive) {
+                        val n = rec.read(pcm, off, minOf(1600, pcm.size - off))
+                        if (n < 0) break
+                        off += n
+                    }
+                } finally { runCatching { rec.stop() }; rec.release() }
+                val dir = java.io.File(context.filesDir, "kws_train").apply { mkdirs() }
+                val file = java.io.File(dir, "${label}_${System.currentTimeMillis()}.wav")
+                val bb = java.nio.ByteBuffer.allocate(44 + pcm.size * 2).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                bb.put("RIFF".toByteArray()); bb.putInt(36 + pcm.size * 2); bb.put("WAVEfmt ".toByteArray())
+                bb.putInt(16); bb.putShort(1); bb.putShort(1); bb.putInt(sr); bb.putInt(sr * 2); bb.putShort(2); bb.putShort(16)
+                bb.put("data".toByteArray()); bb.putInt(pcm.size * 2)
+                pcm.forEach { bb.putShort(it) }
+                file.writeBytes(bb.array())
+                file
+            }
+        } finally {
+            paused.value = false
         }
     }
 

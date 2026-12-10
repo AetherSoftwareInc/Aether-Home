@@ -21,6 +21,7 @@ import com.k2fsa.sherpa.onnx.OnlineTransducerModelConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.isActive
@@ -41,6 +42,7 @@ class KeywordSpotterEngine(private val context: Context) {
     private val audioManager = context.getSystemService(AudioManager::class.java)
 
     /** Unterscheidet den tatsächlichen Medienausgang von bloß verbundenen Geräten. */
+    @OptIn(kotlinx.coroutines.FlowPreview::class)
     internal val playbackMode = flow {
         val attributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build()
         while (currentCoroutineContext().isActive) {
@@ -54,6 +56,10 @@ class KeywordSpotterEngine(private val context: Context) {
             delay(600)
         }
     }.distinctUntilChanged()
+        // Kurzes Flackern (Titelwechsel, Bluetooth-Puffer) darf den Spotter nicht neu starten:
+        // jeder Neustart öffnet das Mikrofon neu und schneidet ein gerade gesprochenes Wort ab.
+        .debounce(4_000)
+        .distinctUntilChanged()
 
     /** Bevorzugtes Mikrofon (Box-Modus: immer das eingebaute, siehe AudioRouter). */
     @Volatile var preferredInput: () -> android.media.AudioDeviceInfo? = { null }
@@ -127,15 +133,21 @@ class KeywordSpotterEngine(private val context: Context) {
             enableEffect { AcousticEchoCanceler.create(record.audioSessionId) }
         }
         if (echo == null) communicationRecord?.release()
-        val record = if (echo != null) checkNotNull(communicationRecord) else openRecord(
-            MediaRecorder.AudioSource.VOICE_RECOGNITION, minBuf, input,
+        // VOICE_RECOGNITION ist auf manchen Samsung-Geräten (A13) extrem leise; MIC mit Geräte-AGC ist lauter.
+        val record = if (echo != null) checkNotNull(communicationRecord) else (
+            openRecord(MediaRecorder.AudioSource.MIC, minBuf, input)
+                ?: openRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, minBuf, input)
         ) ?: return@withContext false
+        val agc = if (android.media.audiofx.AutomaticGainControl.isAvailable()) {
+            enableEffect { android.media.audiofx.AutomaticGainControl.create(record.audioSessionId) }
+        } else null
         val suppression = if (mode != WakeAudio.QUIET && NoiseSuppressor.isAvailable()) {
             enableEffect { NoiseSuppressor.create(record.audioSessionId) }
         } else null
-        Log.d(TAG, "Wake-Word $tag, Wiedergabe=$mode, Echo=${echo != null}, Rauschfilter=${suppression != null}")
+        Log.d(TAG, "Wake-Word $tag, Wiedergabe=$mode, Quelle=${record.audioSource}, Echo=${echo != null}, Rauschfilter=${suppression != null}, AGC=${agc != null}")
 
         val chunk = ShortArray(SAMPLE_RATE / 10) // 100 ms
+        var gain = 4f
         val floats = FloatArray(chunk.size)
         // Nur Testbuilds: die letzten 12 s, die der Spotter hört, als WAV ablegen (zum Auswerten am PC).
         val debugTap = if (com.aether.home.BuildConfig.DEBUG) DebugTap(context, "$tag-$mode") else null
@@ -143,12 +155,22 @@ class KeywordSpotterEngine(private val context: Context) {
         try {
             val stream = kws.createStream("").also { streamToRelease = it }
             record.startRecording()
-            if (record.recordingState != AudioRecord.RECORDSTATE_RECORDING) return@withContext false
+            if (record.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
+                Log.w(TAG, "Mikrofon startet nicht (belegt?)"); return@withContext false
+            }
             while (currentCoroutineContext().isActive) {
                 val n = record.read(chunk, 0, chunk.size)
-                if (n < 0) return@withContext false
+                if (n < 0) { Log.w(TAG, "Mikrofon-Lesefehler $n"); return@withContext false }
                 if (n == 0) continue
-                for (i in 0 until n) floats[i] = chunk[i] / 32768f
+                // Software-Verstärkung: leises Mikro auf eine brauchbare Lautstärke anheben (max. 8×, langsam nachgeführt).
+                var sum = 0.0
+                for (i in 0 until n) { val v = chunk[i] / 32768f; sum += v * v }
+                val rms = kotlin.math.sqrt(sum / n).toFloat()
+                if (rms > 0.0005f) {
+                    val want = (TARGET_RMS / rms).coerceIn(1f, MAX_GAIN)
+                    gain += (want - gain) * (if (want < gain) 0.5f else 0.08f) // schnell runter, langsam hoch
+                }
+                for (i in 0 until n) floats[i] = (chunk[i] / 32768f * gain).coerceIn(-0.99f, 0.99f)
                 debugTap?.add(chunk, n)
                 stream.acceptWaveform(if (n == floats.size) floats else floats.copyOf(n), SAMPLE_RATE)
                 while (kws.isReady(stream)) {
@@ -170,6 +192,7 @@ class KeywordSpotterEngine(private val context: Context) {
             debugTap?.flush("last")
             runCatching { record.stop() }
             suppression?.release()
+            agc?.release()
             echo?.release()
             record.release()
             streamToRelease?.release()
@@ -195,6 +218,10 @@ class KeywordSpotterEngine(private val context: Context) {
             return null
         }
         input?.let { runCatching { record.setPreferredDevice(it) } }
+        // Rundum hören statt gerichtet: Man spricht das Gerät nicht immer von vorn an.
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+            runCatching { record.setPreferredMicrophoneFieldDimension(-1f) }
+        }
         return record
     }
 
@@ -208,6 +235,8 @@ class KeywordSpotterEngine(private val context: Context) {
     companion object {
         private const val TAG = "AetherKws"
         const val SAMPLE_RATE = 16_000
+        private const val TARGET_RMS = 0.03f
+        private const val MAX_GAIN = 8f
         private val externalOutputTypes = setOf(
             AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
             AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_BLE_SPEAKER,

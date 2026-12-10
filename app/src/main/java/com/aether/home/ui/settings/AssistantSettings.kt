@@ -109,6 +109,19 @@ internal fun AssistantSettingsSection() {
 
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Button(onClick = { showCalibration = true }) { Text("Aussprache anlernen") }
+        if (com.aether.home.BuildConfig.DEBUG) {
+            var trainNote by remember { mutableStateOf<String?>(null) }
+            var trainCount by remember { mutableStateOf(0) }
+            OutlinedButton(enabled = trainNote?.startsWith("Aufnahme läuft") != true, onClick = {
+                scope.launch {
+                    trainNote = "Aufnahme läuft (30 s): sag alle 3 Sekunden „${profile.wakeWord}“ …"
+                    val f = c.wakeWord.recordTrainingClip(30, profile.spotterTag.lowercase())
+                    if (f != null) trainCount++
+                    trainNote = if (f != null) "Gespeichert ($trainCount). Gern noch eine Runde: anderer Abstand oder mit Musik." else "Aufnahme fehlgeschlagen (Mikro?)."
+                }
+            }) { Text("Trainings-Aufnahme 30 s") }
+            trainNote?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = AetherColors.TextDim) }
+        }
         OutlinedButton(onClick = {
             scope.launch {
                 testResult = LogLine(LogKind.INFO, "Sag jetzt „${profile.wakeWord}“ – oder ein anderes Wort zum Gegentest …")

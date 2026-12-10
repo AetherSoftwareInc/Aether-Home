@@ -59,7 +59,8 @@ class VoiceController(
     private val queued = mutableListOf<Job>()
     private val audioManager = context.getSystemService(AudioManager::class.java)
     private var hasSpeechFocus = false
-    private val speechFocus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+    // Musik für die Dauer anhalten statt nur leiser machen (Spotify u. a. senken sonst kaum ab).
+    private val speechFocus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
         .setAudioAttributes(
             AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_ASSISTANT)

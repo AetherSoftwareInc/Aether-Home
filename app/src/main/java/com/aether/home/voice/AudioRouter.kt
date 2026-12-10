@@ -37,7 +37,8 @@ class AudioRouter(context: Context, settings: SettingsRepository, scope: Corouti
 
     private val am = context.getSystemService(AudioManager::class.java)
     private val main = Handler(Looper.getMainLooper())
-    private val commandFocus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+    // Musik für die Dauer anhalten statt nur leiser machen (Spotify u. a. senken sonst kaum ab).
+    private val commandFocus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
         .setAudioAttributes(assistantAudioAttributes)
         .build()
 
