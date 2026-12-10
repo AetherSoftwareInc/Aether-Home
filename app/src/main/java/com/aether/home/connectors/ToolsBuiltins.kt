@@ -234,7 +234,7 @@ class ToolsBuiltins(
                     if (connectivity.currentlyOnline()) "Das Sprachpaket für ${target.name} wird geladen – das geht nur im WLAN (Einstellung „Sprachpakete“)."
                     else "Für ${target.name} fehlt noch das Offline-Sprachpaket. Es wird beim nächsten WLAN geladen.",
                 )
-                val result = await(translator.translate(text)) ?: return@withLock ActionResult.Failed("Die Übersetzung hat nicht geklappt.")
+                val result = (await(translator.translate(text)) as? String) ?: return@withLock ActionResult.Failed("Die Übersetzung hat nicht geklappt.")
                 done(text, result, target, "offline (ML Kit)")
             } finally {
                 translator.close()
