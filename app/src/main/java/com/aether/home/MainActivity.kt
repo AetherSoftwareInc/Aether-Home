@@ -47,6 +47,17 @@ class MainActivity : ComponentActivity() {
 
         setContent { AetherRoot(container) }
 
+        // Mobil-Modus (Haupt-Smartphone): Hoch- und Querformat erlauben; stationär bleibt es beim Querformat.
+        lifecycleScope.launch {
+            container.settings.settings
+                .map { it.deviceMode == com.aether.home.core.ai.DeviceMode.MOBILE }
+                .distinctUntilChanged()
+                .collect { mobile ->
+                    requestedOrientation = if (mobile) ActivityInfo.SCREEN_ORIENTATION_FULL_USER
+                    else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                }
+        }
+
         // Alles Laufende (Idle-Timer, Content-Refresh, Wake-Word) nur im Vordergrund:
         // Beim Verlassen der App wird es gestoppt -> keine Hintergrundlast, kein Mithören im Hintergrund.
         lifecycleScope.launch {

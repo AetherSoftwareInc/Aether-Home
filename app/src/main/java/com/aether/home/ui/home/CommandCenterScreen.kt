@@ -41,6 +41,8 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import kotlinx.coroutines.flow.map
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material.icons.rounded.Mic
@@ -105,6 +107,28 @@ fun CommandCenterScreen(onOpenSettings: () -> Unit, onOpenLegal: () -> Unit, onO
     val vm: AssistantViewModel = viewModel(factory = AssistantViewModel.factory(c))
     val online by c.connectivity.isOnline.collectAsStateWithLifecycle()
     val tilesOn by remember { c.settings.settings.map { it.dashboardTiles } }.collectAsStateWithLifecycle(initialValue = false)
+    val config = LocalConfiguration.current
+
+    // Hochformat (Handy im Mobil-Modus): einspaltig – Kacheln als Wischleiste oben, Chat darunter, Schnellbuttons unten.
+    if (config.screenWidthDp < config.screenHeightDp) {
+        Column(Modifier.fillMaxSize().padding(horizontal = Spacing.m, vertical = Spacing.s)) {
+            StatusStrip(onOpenSettings = onOpenSettings, onOpenLegal = onOpenLegal, onOpenStore = { onOpenStore(null) }, compact = true)
+            if (!online) OfflineBanner()
+            Row(
+                Modifier.fillMaxWidth().height(184.dp).padding(top = Spacing.s).horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.m),
+            ) {
+                WeatherTile(Modifier.width(280.dp).fillMaxHeight())
+                HouseholdTile(Modifier.width(220.dp).fillMaxHeight(), onOpen = onOpenHousehold)
+                NewsTile(Modifier.width(260.dp).fillMaxHeight())
+                NowPlayingTile(Modifier.width(260.dp).fillMaxHeight(), onOpenRadio = onOpenRadio)
+                StoreTile(Modifier.width(200.dp).fillMaxHeight()) { onOpenStore(null) }
+            }
+            AssistantPanel(vm, Modifier.weight(1f).fillMaxWidth().padding(top = Spacing.m), onOpenConnector = onOpenStore)
+            if (tilesOn) QuickTilesRow(c, vm, Modifier.padding(top = Spacing.s), scrollable = true)
+        }
+        return
+    }
 
     Column(Modifier.fillMaxSize().padding(horizontal = Spacing.xl, vertical = Spacing.m)) {
         StatusStrip(onOpenSettings = onOpenSettings, onOpenLegal = onOpenLegal, onOpenStore = { onOpenStore(null) })
@@ -131,7 +155,7 @@ fun CommandCenterScreen(onOpenSettings: () -> Unit, onOpenLegal: () -> Unit, onO
 }
 
 @Composable
-private fun StatusStrip(onOpenSettings: () -> Unit, onOpenLegal: () -> Unit, onOpenStore: () -> Unit) {
+private fun StatusStrip(onOpenSettings: () -> Unit, onOpenLegal: () -> Unit, onOpenStore: () -> Unit, compact: Boolean = false) {
     val c = LocalAppContainer.current
     val profile = LocalPowerProfile.current
     val online by c.connectivity.isOnline.collectAsStateWithLifecycle()
@@ -194,7 +218,7 @@ private fun StatusStrip(onOpenSettings: () -> Unit, onOpenLegal: () -> Unit, onO
         }
         Spacer(Modifier.weight(1f))
 
-        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s), verticalAlignment = Alignment.CenterVertically) {
+        if (!compact) Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s), verticalAlignment = Alignment.CenterVertically) {
             if (update is UpdateState.Available || update is UpdateState.ReadyToInstall) {
                 StatusPill("Update", Icons.Rounded.SystemUpdate, AetherColors.Accent2)
             }
@@ -224,8 +248,8 @@ private fun StatusStrip(onOpenSettings: () -> Unit, onOpenLegal: () -> Unit, onO
                 modifier = Modifier.size(26.dp),
             )
         }
-        Spacer(Modifier.width(Spacing.l))
-        Clock()
+        Spacer(Modifier.width(if (compact) Spacing.m else Spacing.l))
+        Clock(compact)
     }
 }
 
@@ -235,9 +259,9 @@ private fun MenuItem(text: String, icon: androidx.compose.ui.graphics.vector.Ima
 }
 
 @Composable
-private fun Clock() {
+private fun Clock(compact: Boolean = false) {
     val now by rememberNow(showSeconds = false)
-    Text(now.format(HM), style = MaterialTheme.typography.headlineMedium)
+    Text(now.format(HM), style = if (compact) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium)
 }
 
 @Composable

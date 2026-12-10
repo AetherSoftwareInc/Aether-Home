@@ -45,7 +45,7 @@
       "options": [
         {
           "value": "auto",
-          "label": "Automatisch (stationär: Front, mobil: Rück)"
+          "label": "Automatisch (Frontkamera)"
         },
         {
           "value": "front",

@@ -92,7 +92,7 @@ fun AetherRoot(container: AppContainer) {
             if (inPip) {
                 // Bild-im-Bild: nur das Mini-Dashboard (Uhr, Wetter) – die gestartete App läuft im Vordergrund.
                 MiniDashboard()
-            } else LandscapeOnly {
+            } else LandscapeOnly(allowPortrait = settings?.deviceMode == com.aether.home.core.ai.DeviceMode.MOBILE) {
                 Box(
                     Modifier.fillMaxSize().background(AetherColors.Background)
                         // Barge-In: ein Tipp irgendwo, während Aether spricht/nachdenkt → sofort still und zuhören.

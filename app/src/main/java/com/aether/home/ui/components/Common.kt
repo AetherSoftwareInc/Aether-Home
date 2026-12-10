@@ -80,9 +80,9 @@ fun <T> PowerProfile.motion(durationMs: Int, delayMs: Int = 0): FiniteAnimationS
  * Android-16-Großbildschirm-Regeln), wird statt eines kaputten Hochformat-Layouts ein Hinweis gezeigt.
  */
 @Composable
-fun LandscapeOnly(content: @Composable () -> Unit) {
+fun LandscapeOnly(allowPortrait: Boolean = false, content: @Composable () -> Unit) {
     val config = LocalConfiguration.current
-    if (config.screenWidthDp >= config.screenHeightDp) {
+    if (allowPortrait || config.screenWidthDp >= config.screenHeightDp) {
         content()
     } else {
         Box(Modifier.fillMaxSize().background(AetherColors.Background), contentAlignment = Alignment.Center) {

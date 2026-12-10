@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -56,23 +58,27 @@ import kotlinx.coroutines.delay
 
 /** Schnell-Kacheln unter dem Dashboard: ein Tipp statt eines Sprachbefehls. */
 @Composable
-fun QuickTilesRow(c: AppContainer, vm: AssistantViewModel, modifier: Modifier = Modifier) {
+fun QuickTilesRow(c: AppContainer, vm: AssistantViewModel, modifier: Modifier = Modifier, scrollable: Boolean = false) {
     val s by c.settings.settings.collectAsStateWithLifecycle(initialValue = null)
     val st = s ?: return
     val focusEnd by c.focus.endsAt.collectAsStateWithLifecycle()
     val now = rememberTicker(active = focusEnd > 0)
     val focusLeft = (focusEnd - now).coerceAtLeast(0)
-    Row(modifier.fillMaxWidth().height(52.dp), horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
-        Tile("Licht aus", AetherIcons.named("lightbulb"), Modifier.weight(1f)) { vm.submit("Mach das Licht aus") }
-        Tile("Musik", AetherIcons.named("play_pause"), Modifier.weight(1f)) { vm.submit("Musik pausieren") }
-        Tile("Kamera", AetherIcons.named("visibility"), Modifier.weight(1f), enabled = !st.privacyMode) { vm.submit("Was siehst du?") }
+    // Handy-Hochformat: feste Breite + seitlich wischbar statt sieben gequetschter Kacheln.
+    val rowMod = if (scrollable) modifier.fillMaxWidth().height(52.dp).horizontalScroll(rememberScrollState())
+    else modifier.fillMaxWidth().height(52.dp)
+    Row(rowMod, horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
+        val w = if (scrollable) Modifier.width(132.dp) else Modifier.weight(1f)
+        Tile("Licht aus", AetherIcons.named("lightbulb"), w) { vm.submit("Mach das Licht aus") }
+        Tile("Musik", AetherIcons.named("play_pause"), w) { vm.submit("Musik pausieren") }
+        Tile("Kamera", AetherIcons.named("visibility"), w, enabled = !st.privacyMode) { vm.submit("Was siehst du?") }
         Tile(
             if (focusLeft > 0) "Fokus ${Focus.clock(focusLeft)}" else "Fokus",
-            AetherIcons.named("focus"), Modifier.weight(1f), active = focusLeft > 0,
+            AetherIcons.named("focus"), w, active = focusLeft > 0,
         ) { vm.toggleFocus() }
-        Tile("Gäste-WLAN", AetherIcons.named("wifi"), Modifier.weight(1f)) { vm.showGuestWifi() }
-        Tile("Privat", AetherIcons.named("sensors_off"), Modifier.weight(1f), active = st.privacyMode, activeColor = AetherColors.Danger) { vm.setPrivacy(!st.privacyMode) }
-        Tile(if (st.guestMode) "Gast an" else "Gast", AetherIcons.named("guest"), Modifier.weight(1f), active = st.guestMode, activeColor = AetherColors.Warn) { vm.setGuestMode(!st.guestMode) }
+        Tile("Gäste-WLAN", AetherIcons.named("wifi"), w) { vm.showGuestWifi() }
+        Tile("Privat", AetherIcons.named("sensors_off"), w, active = st.privacyMode, activeColor = AetherColors.Danger) { vm.setPrivacy(!st.privacyMode) }
+        Tile(if (st.guestMode) "Gast an" else "Gast", AetherIcons.named("guest"), w, active = st.guestMode, activeColor = AetherColors.Warn) { vm.setGuestMode(!st.guestMode) }
     }
 }
 

@@ -277,12 +277,8 @@ class Builtins(
 
     private fun hasCamera() = presence().hasCameraPermission()
 
-    /** auto: stationär → Frontkamera (zeigt in den Raum), mobil → Rückkamera. */
-    private fun useFront(call: ActionCall): Boolean = when (call.arg("setting.camera")) {
-        "front" -> true
-        "back" -> false
-        else -> deviceMode() != com.aether.home.core.ai.DeviceMode.MOBILE
-    }
+    /** Frontkamera ist immer die Hauptkamera (auch mobil); die Rückkamera nur, wenn sie ausdrücklich eingestellt ist. */
+    private fun useFront(call: ActionCall): Boolean = call.arg("setting.camera") != "back"
 
     private suspend fun snap(call: ActionCall): android.graphics.Bitmap? =
         presence().withCameraReleased { camera.capture(useFront(call)) }

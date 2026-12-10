@@ -146,7 +146,7 @@ class AppContainer(app: Application) {
         builtins.extra = com.aether.home.connectors.ExtraBuiltins(
             app, http, household, fileShare, systemAccess,
             link = { link }, connectors = { connectors },
-            camera = { builtins.snapshotForSharing(front = currentDeviceMode != com.aether.home.core.ai.DeviceMode.MOBILE) },
+            camera = { builtins.snapshotForSharing(front = true) },
         )
         builtins.vision = vision
         builtins.imageGen = imageGen

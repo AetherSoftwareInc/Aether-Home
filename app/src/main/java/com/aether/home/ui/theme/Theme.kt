@@ -1,7 +1,9 @@
 package com.aether.home.ui.theme
 
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
@@ -100,5 +102,8 @@ private val AetherShapes = Shapes(
 /** Dunkles Theme: angenehm als Dauer-Display und stromsparend auf OLED. */
 @Composable
 fun AetherTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = AetherScheme, typography = AetherTypography, shapes = AetherShapes, content = content)
+    MaterialTheme(colorScheme = AetherScheme, typography = AetherTypography, shapes = AetherShapes) {
+        // Ohne Surface bliebe die Standard-Textfarbe Schwarz -> Überschriften/Uhr fast unsichtbar auf dunklem Grund.
+        CompositionLocalProvider(LocalContentColor provides AetherColors.Text, content = content)
+    }
 }
