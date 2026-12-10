@@ -54,8 +54,8 @@ import com.aether.home.ui.theme.AetherColors
 import com.aether.home.ui.theme.AetherTheme
 import kotlinx.coroutines.launch
 
-private enum class Screen { HOME, ASSISTANT, DROP, SETTINGS, STORE, HOUSEHOLD, RADIO }
-private enum class Route { LEGAL, HOME, ASSISTANT, DROP, SETTINGS, STORE, HOUSEHOLD, RADIO }
+private enum class Screen { HOME, ASSISTANT, DROP, SETTINGS, STORE, HOUSEHOLD, RADIO, CAMERA, GALLERY }
+private enum class Route { LEGAL, HOME, ASSISTANT, DROP, SETTINGS, STORE, HOUSEHOLD, RADIO, CAMERA, GALLERY }
 
 /**
  * Wurzel der UI. Bewusst ohne Navigation-Library: drei Routen + Overlay reichen,
@@ -122,6 +122,8 @@ fun AetherRoot(container: AppContainer) {
                                 when (e) {
                                     UiEvent.GO_HOME -> { screen = Screen.HOME; legalOpen = false }
                                     UiEvent.OPEN_STORE -> { storeTarget = null; screen = Screen.STORE }
+                                    UiEvent.OPEN_CAMERA -> screen = Screen.CAMERA
+                                    UiEvent.OPEN_GALLERY -> screen = Screen.GALLERY
                                 }
                             }
                         }
@@ -137,6 +139,8 @@ fun AetherRoot(container: AppContainer) {
                             screen == Screen.STORE -> Route.STORE
                             screen == Screen.HOUSEHOLD -> Route.HOUSEHOLD
                             screen == Screen.RADIO -> Route.RADIO
+                            screen == Screen.CAMERA -> Route.CAMERA
+                            screen == Screen.GALLERY -> Route.GALLERY
                             else -> Route.HOME
                         }
                         Column(Modifier.fillMaxSize()) {
@@ -172,6 +176,16 @@ fun AetherRoot(container: AppContainer) {
                                     )
                                     Route.HOUSEHOLD -> HouseholdScreen(onBack = { screen = Screen.HOME })
                                     Route.RADIO -> RadioScreen(onBack = { screen = Screen.HOME })
+                                    Route.CAMERA -> {
+                                        val ctx = androidx.compose.ui.platform.LocalContext.current
+                                        val snap = androidx.compose.runtime.remember { com.aether.home.media.CameraSnapshot(ctx.applicationContext) }
+                                        com.aether.home.ui.home.AetherCameraScreen(
+                                            onBack = { screen = Screen.HOME },
+                                            onOpenGallery = { screen = Screen.GALLERY },
+                                            saveToGallery = { snap.saveToGallery(it) },
+                                        )
+                                    }
+                                    Route.GALLERY -> com.aether.home.ui.home.GalleryScreen(onBack = { screen = Screen.HOME })
                                     Route.SETTINGS -> SettingsScreen(
                                         onBack = { screen = Screen.HOME },
                                         onOpenLegal = { legalOpen = true },

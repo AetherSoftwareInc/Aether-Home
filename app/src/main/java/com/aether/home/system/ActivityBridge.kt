@@ -16,7 +16,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import java.lang.ref.WeakReference
 
 /** Ereignisse, die die UI ausführen soll (z. B. „temporäre Ansichten schließen“). */
-enum class UiEvent { GO_HOME, OPEN_STORE }
+enum class UiEvent { GO_HOME, OPEN_STORE, OPEN_CAMERA, OPEN_GALLERY }
 
 /**
  * Verbindung zwischen App-Logik und der (einzigen) Activity: Bild-im-Bild, Zurück-zum-Dashboard,

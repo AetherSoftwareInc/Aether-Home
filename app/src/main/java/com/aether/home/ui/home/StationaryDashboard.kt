@@ -26,6 +26,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.PhotoCamera
+import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.KeyboardVoice
 import androidx.compose.material.icons.rounded.LibraryMusic
@@ -196,6 +198,9 @@ internal fun StationaryDashboard(
                 DashboardShortcut(Icons.Rounded.Timer, "Timer & Listen", onOpenHousehold)
                 DashboardShortcut(Icons.Rounded.Folder, if (unread > 0) "Fast Drop · $unread neu" else "Fast Drop", onOpenFastDrop)
                 DashboardShortcut(Icons.Rounded.Extension, "Skills") { skills = true }
+                val app = LocalAppContainer.current
+                DashboardShortcut(Icons.Rounded.PhotoCamera, "Kamera") { app.bridge.emit(com.aether.home.system.UiEvent.OPEN_CAMERA) }
+                DashboardShortcut(Icons.Rounded.PhotoLibrary, "Fotos") { app.bridge.emit(com.aether.home.system.UiEvent.OPEN_GALLERY) }
             }
             extraShortcuts?.invoke()
         }

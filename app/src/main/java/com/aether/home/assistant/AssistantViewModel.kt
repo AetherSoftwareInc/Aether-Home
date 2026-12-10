@@ -325,6 +325,15 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
                 "spotify trennen" -> { reply(c.privateSpotify.disconnect()); return false }
             }
         }
+        // „Öffne die Kamera“ / „Zeig meine Fotos“: Aethers eigene Ansichten statt fremder Apps.
+        com.aether.home.core.connectors.StoreSearch.fold(resolved).let { f ->
+            if (Regex("^(oeffne|öffne|starte|zeig|zeige) (die |deine |aethers )?kamera$").matches(f)) {
+                c.bridge.emit(com.aether.home.system.UiEvent.OPEN_CAMERA); reply("Kamera ist offen."); return false
+            }
+            if (Regex("^(zeig|zeige|oeffne|öffne) (mir )?(meine |die |deine )?(fotos|bilder|galerie)$").matches(f)) {
+                c.bridge.emit(com.aether.home.system.UiEvent.OPEN_GALLERY); reply("Hier sind die Fotos."); return false
+            }
+        }
         if (handleConnectorCommand(resolved)) return false
         if (offerSkill(resolved)) return false
         // „Wie lautet X?“ – nur beantworten, wenn wirklich etwas gemerkt ist; sonst normal weiter (KI).

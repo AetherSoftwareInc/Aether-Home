@@ -25,6 +25,8 @@ import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Eco
 import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.PhotoCamera
+import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Gavel
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Newspaper
@@ -234,6 +236,8 @@ private fun StatusStrip(onOpenSettings: () -> Unit, onOpenLegal: () -> Unit, onO
             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                 MenuItem("Einstellungen", Icons.Rounded.Settings) { menuOpen = false; onOpenSettings() }
                 MenuItem("Konnektoren-Store", Icons.Rounded.Extension) { menuOpen = false; onOpenStore() }
+                MenuItem("Kamera", Icons.Rounded.PhotoCamera) { menuOpen = false; c.bridge.emit(com.aether.home.system.UiEvent.OPEN_CAMERA) }
+                MenuItem("Aethers Fotos", Icons.Rounded.PhotoLibrary) { menuOpen = false; c.bridge.emit(com.aether.home.system.UiEvent.OPEN_GALLERY) }
                 MenuItem("Betriebsmodus: stationär / mobil", Icons.Rounded.Devices) { menuOpen = false; c.deviceMode.chooserRequested.value = true }
                 MenuItem("Intercom & Aether Fast Drop", Icons.Rounded.Share) { menuOpen = false; dropOpen = true }
                 MenuItem(if (privacy) "Privatsphäre beenden" else "Privatsphäre an (Mikro & Kamera aus)", Icons.Rounded.MicOff) { menuOpen = false; vm.setPrivacy(!privacy) }
