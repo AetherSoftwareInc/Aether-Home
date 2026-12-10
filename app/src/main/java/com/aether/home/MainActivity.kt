@@ -32,6 +32,10 @@ class MainActivity : ComponentActivity() {
 
     private val container by lazy { (application as AetherApp).container }
 
+    /** NFC: Routine, die ein beliebiger Tag startet (leer = NFC aus). */
+    @Volatile private var nfcRoutine = ""
+    @Volatile private var lastTagAt = 0L
+
     override fun onCreate(savedInstanceState: Bundle?) {
         // LANDSCAPE-LOCK Ebene 2: zusätzlich zur Manifest-Angabe zur Laufzeit erzwingen.
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
@@ -58,6 +62,13 @@ class MainActivity : ComponentActivity() {
                         if (on && container.wakeWord.hasMicPermission()) ListeningService.start(this@MainActivity)
                         else ListeningService.stop(this@MainActivity)
                     }
+            }
+        }
+        // NFC-Routine: Reader-Modus nur, wenn eine Routine verknüpft ist.
+        lifecycleScope.launch {
+            container.settings.settings.map { it.nfcRoutineId }.distinctUntilChanged().collect { id ->
+                nfcRoutine = id
+                if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) updateNfc()
             }
         }
         // Klingelt etwas: auch über dem Sperrbildschirm anzeigen und Bildschirm einschalten.
@@ -114,6 +125,40 @@ class MainActivity : ComponentActivity() {
         container.voicePacks.refreshStates()
         container.nowPlaying.refresh()
         container.idle.onUserActivity()
+        updateNfc()
+    }
+
+    override fun onPause() {
+        runCatching { android.nfc.NfcAdapter.getDefaultAdapter(this)?.disableReaderMode(this) }
+        super.onPause()
+    }
+
+    private fun updateNfc() {
+        val adapter = runCatching { android.nfc.NfcAdapter.getDefaultAdapter(this) }.getOrNull() ?: return
+        if (nfcRoutine.isBlank() || !adapter.isEnabled) {
+            runCatching { adapter.disableReaderMode(this) }
+            return
+        }
+        val flags = android.nfc.NfcAdapter.FLAG_READER_NFC_A or android.nfc.NfcAdapter.FLAG_READER_NFC_B or
+            android.nfc.NfcAdapter.FLAG_READER_NFC_F or android.nfc.NfcAdapter.FLAG_READER_NFC_V
+        runCatching { adapter.enableReaderMode(this, { tag -> onTag(tag) }, flags, null) }
+    }
+
+    /** Tag erkannt: „aether://routine/<id>“ auf dem Tag hat Vorrang, sonst die verknüpfte Routine. */
+    private fun onTag(tag: android.nfc.Tag) {
+        val now = System.currentTimeMillis()
+        if (now - lastTagAt < 3_000) return
+        lastTagAt = now
+        val fromTag = runCatching {
+            android.nfc.tech.Ndef.get(tag)?.use { ndef ->
+                ndef.connect()
+                ndef.ndefMessage?.records?.firstNotNullOfOrNull { r ->
+                    r.toUri()?.takeIf { it.scheme == "aether" && it.host == "routine" }?.lastPathSegment
+                }
+            }
+        }.getOrNull()
+        val id = fromTag ?: nfcRoutine
+        if (id.isNotBlank()) container.nfcRoutines.tryEmit(id)
     }
 
     /** Jede Berührung/Taste setzt den Inaktivitäts-Timer zurück (beendet auch den Bildschirmschoner). */

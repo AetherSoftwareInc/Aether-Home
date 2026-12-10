@@ -104,6 +104,7 @@ fun CommandCenterScreen(onOpenSettings: () -> Unit, onOpenLegal: () -> Unit, onO
     val c = LocalAppContainer.current
     val vm: AssistantViewModel = viewModel(factory = AssistantViewModel.factory(c))
     val online by c.connectivity.isOnline.collectAsStateWithLifecycle()
+    val tilesOn by remember { c.settings.settings.map { it.dashboardTiles } }.collectAsStateWithLifecycle(initialValue = false)
 
     Column(Modifier.fillMaxSize().padding(horizontal = Spacing.xl, vertical = Spacing.m)) {
         StatusStrip(onOpenSettings = onOpenSettings, onOpenLegal = onOpenLegal, onOpenStore = { onOpenStore(null) })
@@ -125,6 +126,7 @@ fun CommandCenterScreen(onOpenSettings: () -> Unit, onOpenLegal: () -> Unit, onO
                 }
             }
         }
+        if (tilesOn) QuickTilesRow(c, vm, Modifier.padding(top = Spacing.s))
     }
 }
 

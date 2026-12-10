@@ -348,6 +348,68 @@
       ]
     },
     {
+      "id": "aether.remote",
+      "name": "PC- & Server-Remote",
+      "version": "1.0.0",
+      "versionCode": 1,
+      "category": "system",
+      "description": "Schaltet deinen PC per Wake-on-LAN ein, löst fest hinterlegte Webhooks aus (z. B. Home Assistant, Node-RED) und führt vorher eingetragene SSH-Befehle auf Servern im Heimnetz aus. Nur private Adressen; frei gesprochene Befehle werden nie ausgeführt.",
+      "icon": "computer",
+      "tags": [
+        "pc",
+        "computer",
+        "server",
+        "nas",
+        "wake on lan",
+        "wol",
+        "einschalten",
+        "hochfahren",
+        "webhook",
+        "ssh",
+        "heimnetz",
+        "remote",
+        "fernsteuerung"
+      ],
+      "manifest": "connectors/remote/manifest.json",
+      "sha256": "b5541d1f936fb341d506688b3091bad021d0d8e44b4b1cdb1c73efa38f19b998",
+      "minAppVersionCode": 0,
+      "actions": [
+        "PC einschalten",
+        "Webhook auslösen",
+        "Server-Befehl ausführen"
+      ]
+    },
+    {
+      "id": "aether.spotify",
+      "name": "Spotify & Webradio",
+      "version": "1.0.0",
+      "versionCode": 1,
+      "category": "media",
+      "description": "Startet deine Lieblings-Playlist in Spotify, steuert Wiedergabe, Pause und Titelwechsel und spielt einen eigenen Webradio-Stream direkt in Aether.",
+      "icon": "queue_music",
+      "tags": [
+        "spotify",
+        "playlist",
+        "musik",
+        "radio",
+        "webradio",
+        "stream",
+        "pause",
+        "weiter",
+        "lieblingsmusik",
+        "medien"
+      ],
+      "manifest": "connectors/spotify/manifest.json",
+      "sha256": "a9eef5266c71fb2aba240a773a858be29701fb739c93fdb915d6b81374ee9b9c",
+      "minAppVersionCode": 0,
+      "actions": [
+        "Playlist starten",
+        "Pause",
+        "Nächster Titel",
+        "Eigenes Webradio"
+      ]
+    },
+    {
       "id": "aether.sysmon",
       "name": "System- & Netzwerk-Monitor",
       "version": "1.0.0",
@@ -408,6 +470,37 @@
       "actions": [
         "Nächste Abfahrten",
         "Abfahrten an Haltestelle"
+      ]
+    },
+    {
+      "id": "aether.translate",
+      "name": "Übersetzer & Vokabeln",
+      "version": "1.0.0",
+      "versionCode": 1,
+      "category": "organization",
+      "description": "Übersetzt Wörter und Sätze: „Was heißt Guten Morgen auf Polnisch?“. Online über die SambaNova-KI (natürliche Übersetzungen), ohne Internet oder im Lokal-Modus mit Google-ML-Kit-Sprachpaketen direkt auf dem Gerät (Deutsch, Englisch, Polnisch, Russisch, Ukrainisch, Französisch, Spanisch, Italienisch, Türkisch, Niederländisch).",
+      "icon": "translate",
+      "tags": [
+        "übersetzen",
+        "uebersetzen",
+        "übersetzer",
+        "vokabeln",
+        "sprache",
+        "englisch",
+        "polnisch",
+        "russisch",
+        "französisch",
+        "spanisch",
+        "was heißt",
+        "wie sagt man",
+        "organisation"
+      ],
+      "manifest": "connectors/translate/manifest.json",
+      "sha256": "7a1523b6735ef6e1fd67cf1eb0a743b67605faa124984d7752c25f085626a267",
+      "minAppVersionCode": 0,
+      "actions": [
+        "Übersetzen",
+        "Ins Deutsche"
       ]
     },
     {

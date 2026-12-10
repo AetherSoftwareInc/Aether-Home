@@ -1,0 +1,122 @@
+{
+  "schemaVersion": 1,
+  "id": "aether.spotify",
+  "name": "Spotify & Webradio",
+  "version": "1.0.0",
+  "versionCode": 1,
+  "category": "media",
+  "icon": "queue_music",
+  "author": "Aether Home",
+  "description": "Startet deine Lieblings-Playlist in Spotify, steuert Wiedergabe, Pause und Titelwechsel und spielt einen eigenen Webradio-Stream direkt in Aether.",
+  "tags": [
+    "spotify",
+    "playlist",
+    "musik",
+    "radio",
+    "webradio",
+    "stream",
+    "pause",
+    "weiter",
+    "lieblingsmusik",
+    "medien"
+  ],
+  "requiresApps": [
+    {
+      "package": "com.spotify.music",
+      "label": "Spotify"
+    }
+  ],
+  "settings": [
+    {
+      "key": "playlist",
+      "label": "Lieblings-Playlist",
+      "type": "text",
+      "default": "",
+      "description": "Link aus Spotify („Teilen → Link kopieren“), z. B. https://open.spotify.com/playlist/…"
+    },
+    {
+      "key": "stream_url",
+      "label": "Eigener Webradio-Stream",
+      "type": "text",
+      "default": "",
+      "description": "Direkte Stream-Adresse (https://…mp3/aac/m3u8), z. B. vom Lieblingssender.",
+      "minLevel": 1
+    },
+    {
+      "key": "stream_name",
+      "label": "Name des Streams",
+      "type": "text",
+      "default": "Mein Radio",
+      "minLevel": 1
+    }
+  ],
+  "actions": [
+    {
+      "id": "playlist",
+      "title": "Playlist starten",
+      "icon": "queue_music",
+      "risk": "low",
+      "utterances": [
+        "(spiel|spiele|starte|start) [meine] [lieblings]playlist",
+        "(spiel|spiele|starte) [meine] playlist (auf|in|bei|mit) spotify",
+        "(spiel|spiele) [meine] (lieblingsmusik|musik) (auf|in|bei|mit) spotify",
+        "spotify (starten|an|öffnen|oeffnen)"
+      ],
+      "handler": {
+        "type": "builtin",
+        "builtin": "spotify.playlist"
+      }
+    },
+    {
+      "id": "pause",
+      "title": "Pause",
+      "icon": "pause",
+      "risk": "low",
+      "utterances": [
+        "spotify (pause|pausieren|stopp|stop)",
+        "(pausiere|pausier) spotify"
+      ],
+      "handler": {
+        "type": "builtin",
+        "builtin": "media.key",
+        "args": {
+          "key": "play_pause"
+        }
+      }
+    },
+    {
+      "id": "next",
+      "title": "Nächster Titel",
+      "icon": "skip_next",
+      "risk": "low",
+      "utterances": [
+        "spotify (weiter|nächster titel|naechster titel|überspringen|ueberspringen)"
+      ],
+      "handler": {
+        "type": "builtin",
+        "builtin": "media.key",
+        "args": {
+          "key": "next"
+        }
+      }
+    },
+    {
+      "id": "stream",
+      "title": "Eigenes Webradio",
+      "icon": "radio",
+      "risk": "low",
+      "utterances": [
+        "(spiel|spiele|starte) [mein] (eigenes|lieblings) (radio|webradio)",
+        "mein (radio|webradio|stream)",
+        "(spiel|spiele|starte) meinen stream"
+      ],
+      "handler": {
+        "type": "builtin",
+        "builtin": "radio.stream"
+      }
+    }
+  ],
+  "changelog": [
+    "1.0.0: Erste Version – Playlist, Wiedergabe-Steuerung, eigener Webradio-Stream"
+  ]
+}

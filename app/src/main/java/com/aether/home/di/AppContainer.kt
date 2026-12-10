@@ -120,6 +120,16 @@ class AppContainer(app: Application) {
     // ── 0.8: SambaNova Vision / ML Kit, Bildgenerator ──
     val vision = com.aether.home.media.VisionService(app, cloud, fileShare)
     val imageGen = com.aether.home.connectors.ImageGenBuiltins(app, cloud, fileShare, connectivity)
+    val tools = com.aether.home.connectors.ToolsBuiltins(app, http, cloud, radio, connectivity)
+
+    // ── 0.9: Mini-Memory, Fokus-Modus, NFC, Gastprofil ──
+    val memory = com.aether.home.assistant.MemoryRepository(app, appScope)
+    val focus = com.aether.home.system.FocusController(settings, household, systemAccess, appScope)
+    /** NFC-Tag erkannt – Wert: Routinen-Id. */
+    val nfcRoutines = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 2)
+    /** Gastprofil aktiv (synchron lesbar; private Daten und Konnektoren gesperrt). */
+    @Volatile var guestMode = false
+        private set
 
     /** Bild per Teilen-Menü angekommen (liegt als „aktuelles Bild“ bereit) – Wert: optionale Frage dazu. */
     val sharedImages = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 2)
@@ -140,6 +150,7 @@ class AppContainer(app: Application) {
         )
         builtins.vision = vision
         builtins.imageGen = imageGen
+        builtins.tools = tools
         builtins.latestImage = {
             fileShare.recentImage()?.let { vision.load(it) }
                 ?: link.latestFile { it.startsWith("image/") }?.let { (_, f) -> vision.load(f) }
@@ -147,6 +158,9 @@ class AppContainer(app: Application) {
         }
         link.start()
         cloud.start()
+        focus.start()
+        ai.memoryContext = { if (guestMode) "" else memory.context() }
+        appScope.launch { settings.settings.map { it.guestMode }.distinctUntilChanged().collect { guestMode = it } }
         proactive.start()
         fileShare.cleanup()
         // Privatsphäre-Modus: Mikrofon und Kamera hart aus (sofort, ohne Neustart).

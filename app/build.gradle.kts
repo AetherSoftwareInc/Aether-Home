@@ -366,6 +366,10 @@ dependencies {
     // Offline-Bildanalyse (Fallback ohne Internet): gebündelte Modelle, je nur bei Bedarf geladen.
     implementation(libs.mlkit.image.labeling)
     implementation(libs.mlkit.barcode.scanning)
+    // 0.9: Offline-Übersetzung (Sprachpakete werden erst bei Bedarf geladen), QR-Code fürs Gäste-WLAN, SSH für die PC-Remote.
+    implementation(libs.mlkit.translate)
+    implementation(libs.zxing.core)
+    implementation(libs.jsch)
 
     // Lokale KI: MediaPipe LLM Inference (Modelle werden erst bei Bedarf heruntergeladen, laufen komplett auf dem Gerät).
     implementation(libs.mediapipe.tasks.genai)

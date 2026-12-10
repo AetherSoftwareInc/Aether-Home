@@ -94,6 +94,14 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
     /** Vorgeschlagener Skill (Id) + ursprüngliche Anfrage, die danach ausgeführt wird. */
     private var awaitingSkill: Pair<String, String>? = null
 
+    /** Gäste-WLAN-QR wird angezeigt. */
+    private val _wifiQr = MutableStateFlow(false)
+    val wifiQr: StateFlow<Boolean> = _wifiQr.asStateFlow()
+
+    /** Gastprofil beenden: die UI fragt die Displaysperre des Geräts ab (ProfileGate). */
+    private val _unlockRequest = MutableStateFlow(false)
+    val unlockRequest: StateFlow<Boolean> = _unlockRequest.asStateFlow()
+
     init {
         viewModelScope.launch {
             c.wakeWord.events.collect { event ->
@@ -115,6 +123,13 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
         viewModelScope.launch { c.settings.settings.collect { speakRepliesCache = it.speakReplies } }
         // Bild über das Teilen-Menü („Aether: Bild erklären“).
         viewModelScope.launch { c.sharedImages.collect { q -> handleSharedImage(q) } }
+        // NFC-Tag gehalten → Routine starten.
+        viewModelScope.launch {
+            c.nfcRoutines.collect { id ->
+                val r = c.routines.routines.value.firstOrNull { it.id == id && it.enabled }
+                if (r != null) runRoutine(r) else append(ChatMessage.Role.NOTICE, "NFC: Die verknüpfte Routine gibt es nicht mehr.")
+            }
+        }
         // Radio leiser, solange Aether zuhört, nachdenkt oder spricht.
         viewModelScope.launch { _status.collect { st -> c.radio.duck(st != AssistantStatus.IDLE) } }
         viewModelScope.launch {
@@ -272,6 +287,12 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
         com.aether.home.core.sync.LinkParser.parse(resolved)?.let { cmd -> handleLink(cmd); return false }
         c.householdAssistant.handle(resolved)?.let { r -> replyHousehold(r); return false }
         RadioParser.parse(resolved)?.let { cmd -> handleRadio(cmd); return false }
+        com.aether.home.core.tools.GuestMode.parse(resolved)?.let { on -> setGuestMode(on); return false }
+        com.aether.home.core.tools.Focus.parse(resolved)?.let { cmd -> handleFocus(cmd); return false }
+        if (com.aether.home.core.tools.WifiQr.isShowCommand(resolved)) { showGuestWifi(); return false }
+        com.aether.home.core.tools.MiniMemory.parse(resolved)?.let { cmd ->
+            if (cmd !is com.aether.home.core.tools.MemoryCommand.Recall || !cmd.strict) { handleMemory(cmd); return false }
+        }
         // Fast-Path „Stopp“: sofort Ruhe (Sprachausgabe + Radio), ohne KI.
         if (FastPath.isStop(clean) && _pending.value == null && awaiting == null) {
             c.voice.stop()
@@ -299,6 +320,10 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
             _status.value = AssistantStatus.IDLE
             speak(q)
             return false
+        }
+        // „Wie lautet X?“ – nur beantworten, wenn wirklich etwas gemerkt ist; sonst normal weiter (KI).
+        (com.aether.home.core.tools.MiniMemory.parse(resolved) as? com.aether.home.core.tools.MemoryCommand.Recall)?.let { q ->
+            if (!c.guestMode) c.memory.find(q.query)?.let { reply(com.aether.home.core.tools.MiniMemory.answer(it)); return false }
         }
         val aiActive = c.ai.available()
         c.brain.known(resolved, aiAvailable = aiActive)?.let { reply(it); return false }
@@ -473,6 +498,10 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
         if (match.confidence < MIN_CONFIDENCE) return false
         val connector = c.connectors.get(match.connectorId) ?: return false
         val action = connector.manifest.action(match.actionId) ?: return false
+        if (c.guestMode && connector.id in com.aether.home.core.tools.GuestMode.privateConnectors) {
+            reply("Im Gastprofil ist „${connector.manifest.name}“ gesperrt. Sag „Gastmodus aus“ und entsperre mit deiner Displaysperre.")
+            return true
+        }
         val p = PendingAction(
             connector.id, action.id, connector.manifest.name, action.title, action.icon ?: connector.manifest.icon, action.risk,
             match.params, describe(action.title, match.params),
@@ -512,6 +541,10 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
     }
 
     private suspend fun run(p: PendingAction) {
+        if (c.guestMode && p.connectorId in com.aether.home.core.tools.GuestMode.privateConnectors) {
+            reply("Im Gastprofil ist das gesperrt.")
+            return
+        }
         _status.value = AssistantStatus.THINKING
         val detail = c.settings.current().detailLevel
         when (val r = c.executor.execute(p.connectorId, p.actionId, p.params, detail)) {
@@ -724,6 +757,94 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
             else -> { append(ChatMessage.Role.AETHER, item.text); return }
         }.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
         runCatching { c.appContext.startActivity(intent) }.onFailure { append(ChatMessage.Role.NOTICE, "Keine App zum Öffnen gefunden.") }
+    }
+
+    // ───────────── 0.9: Mini-Memory, Fokus, Gäste-WLAN, Gastprofil ─────────────
+
+    private suspend fun handleMemory(cmd: com.aether.home.core.tools.MemoryCommand) {
+        if (c.guestMode) { reply("Im Gastprofil merke ich mir nichts und gebe nichts Gemerktes heraus."); return }
+        val mm = com.aether.home.core.tools.MiniMemory
+        when (cmd) {
+            is com.aether.home.core.tools.MemoryCommand.Remember -> {
+                if (mm.isSecret(cmd.label) || mm.isSecret(cmd.value)) {
+                    reply("Passwörter, PINs oder Kontonummern speichere ich aus Sicherheitsgründen nicht.")
+                    return
+                }
+                val f = c.memory.remember(cmd.label, cmd.value)
+                reply(if (f == null) "Das kann ich mir leider nicht merken." else "Okay, gemerkt: ${if (f.label.isBlank() || f.label == f.value.take(f.label.length)) f.value else "${f.label}: ${f.value}"}.")
+            }
+            is com.aether.home.core.tools.MemoryCommand.Recall -> {
+                val f = c.memory.find(cmd.query)
+                reply(if (f != null) mm.answer(f) else "Dazu habe ich mir nichts gemerkt.")
+            }
+            is com.aether.home.core.tools.MemoryCommand.Forget -> {
+                val f = c.memory.forget(cmd.query)
+                reply(if (f != null) "Vergessen: ${f.label.ifBlank { f.value }}." else "Dazu habe ich mir nichts gemerkt.")
+            }
+            com.aether.home.core.tools.MemoryCommand.ListAll -> {
+                val facts = c.memory.facts.value
+                if (facts.isEmpty()) { reply("Ich habe mir noch nichts gemerkt. Sag zum Beispiel: „Merk dir, der Müll kommt dienstags“."); return }
+                val lines = facts.take(12).map { if (it.label.isBlank()) it.value else "${it.label}: ${it.value}" }
+                c.proactive.showCard(com.aether.home.core.cards.AnswerCard.of(com.aether.home.core.cards.CardKind.INFO, "Gemerkt", "${facts.size} Einträge", lines))
+                reply("Ich habe mir ${facts.size} Dinge gemerkt – sie stehen auf dem Bildschirm.")
+            }
+        }
+    }
+
+    private suspend fun handleFocus(cmd: com.aether.home.core.tools.FocusCommand) {
+        when (cmd) {
+            is com.aether.home.core.tools.FocusCommand.Start -> {
+                val dnd = c.focus.begin(cmd.minutes)
+                reply("Fokus-Modus für ${cmd.minutes} Minuten." + if (dnd) " Nicht stören ist an." else " Für „Nicht stören“ fehlt die Freigabe (Einstellungen → System).")
+            }
+            com.aether.home.core.tools.FocusCommand.Stop -> reply(if (c.focus.stop()) "Fokus-Modus beendet." else "Es läuft gerade kein Fokus-Modus.")
+            com.aether.home.core.tools.FocusCommand.Status -> {
+                val ms = c.focus.remainingMs()
+                reply(if (ms > 0) "Noch ${(ms + 59_999) / 60_000} Minuten Fokus." else "Es läuft gerade kein Fokus-Modus.")
+            }
+        }
+    }
+
+    /** Kachel „Fokus“: an ↔ aus. */
+    fun toggleFocus() {
+        viewModelScope.launch {
+            if (c.focus.remainingMs() > 0) handleFocus(com.aether.home.core.tools.FocusCommand.Stop)
+            else handleFocus(com.aether.home.core.tools.FocusCommand.Start(com.aether.home.core.tools.Focus.DEFAULT_MINUTES))
+        }
+    }
+
+    fun showGuestWifi() {
+        viewModelScope.launch {
+            val s = c.settings.current()
+            if (s.guestWifiSsid.isBlank()) reply("Trag zuerst dein Gäste-WLAN ein: Einstellungen → Dashboard-Modus → Werkzeuge.")
+            else { _wifiQr.value = true; reply("Hier ist das Gäste-WLAN „${s.guestWifiSsid}“ – einfach mit der Handykamera scannen.") }
+        }
+    }
+
+    fun dismissGuestWifi() { _wifiQr.value = false }
+
+    /** Gastprofil an: sofort. Aus: nur nach der Displaysperre des Geräts. */
+    fun setGuestMode(on: Boolean) {
+        viewModelScope.launch {
+            if (on) {
+                c.settings.setGuestMode(true)
+                reply("Gastprofil an: Nachrichten, Termine, Fotos, Fernsteuerung und Gemerktes sind gesperrt.")
+            } else if (c.guestMode) {
+                _unlockRequest.value = true
+                reply("Bitte mit der Displaysperre bestätigen.", speak = false)
+            } else reply("Das Gastprofil ist schon aus.")
+        }
+    }
+
+    /** Ergebnis der Displaysperre: [ok] = bestätigt; [noLock] = Gerät hat keine Sperre eingerichtet. */
+    fun onGuestUnlock(ok: Boolean, noLock: Boolean = false) {
+        _unlockRequest.value = false
+        viewModelScope.launch {
+            if (ok || noLock) {
+                c.settings.setGuestMode(false)
+                append(ChatMessage.Role.NOTICE, if (noLock) "Gastprofil aus. Tipp: Richte eine Displaysperre ein, damit Gäste es nicht selbst beenden können." else "Privates Profil entsperrt.")
+            } else append(ChatMessage.Role.NOTICE, "Nicht bestätigt – das Gastprofil bleibt an.")
+        }
     }
 
     // ───────────── Privatsphäre & Systembefehle ─────────────

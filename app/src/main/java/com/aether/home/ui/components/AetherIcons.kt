@@ -1,6 +1,17 @@
 package com.aether.home.ui.components
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Computer
+import androidx.compose.material.icons.rounded.Terminal
+import androidx.compose.material.icons.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.Radio
+import androidx.compose.material.icons.rounded.Translate
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material.icons.rounded.CenterFocusStrong
+import androidx.compose.material.icons.rounded.PersonOutline
+import androidx.compose.material.icons.rounded.Nfc
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.AddTask
@@ -140,6 +151,18 @@ object AetherIcons {
         "text_snippet" to Icons.Rounded.TextFields,
         "refresh" to Icons.Rounded.Refresh,
         "cloud" to Icons.Rounded.Cloud,
+        "computer" to Icons.Rounded.Computer,
+        "power_settings_new" to Icons.Rounded.PowerSettingsNew,
+        "terminal" to Icons.Rounded.Terminal,
+        "queue_music" to Icons.Rounded.QueueMusic,
+        "pause" to Icons.Rounded.Pause,
+        "radio" to Icons.Rounded.Radio,
+        "translate" to Icons.Rounded.Translate,
+        "bolt" to Icons.Rounded.Bolt,
+        "wifi" to Icons.Rounded.Wifi,
+        "focus" to Icons.Rounded.CenterFocusStrong,
+        "guest" to Icons.Rounded.PersonOutline,
+        "nfc" to Icons.Rounded.Nfc,
     )
 
     fun named(name: String?): ImageVector = byName[name ?: ""] ?: Icons.Rounded.Extension

@@ -15,7 +15,7 @@ jobs:
       - name: Versionsnummer festlegen
         run: |
           echo "VERSION_CODE=$((100 + ${{ github.run_number }}))" >> "$GITHUB_ENV"
-          echo "VERSION_NAME=0.8.${{ github.run_number }}" >> "$GITHUB_ENV"
+          echo "VERSION_NAME=0.9.${{ github.run_number }}" >> "$GITHUB_ENV"
       # Das Repo nutzt SHA-256-Objekte; actions/checkout unterstuetzt das nicht,
       # ein normales git clone erkennt das Format automatisch.
       - name: Checkout (SHA-256-Repo)

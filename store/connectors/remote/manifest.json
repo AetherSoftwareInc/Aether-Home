@@ -1,0 +1,157 @@
+{
+  "schemaVersion": 1,
+  "id": "aether.remote",
+  "name": "PC- & Server-Remote",
+  "version": "1.0.0",
+  "versionCode": 1,
+  "category": "system",
+  "icon": "computer",
+  "author": "Aether Home",
+  "description": "Schaltet deinen PC per Wake-on-LAN ein, löst fest hinterlegte Webhooks aus (z. B. Home Assistant, Node-RED) und führt vorher eingetragene SSH-Befehle auf Servern im Heimnetz aus. Nur private Adressen; frei gesprochene Befehle werden nie ausgeführt.",
+  "tags": [
+    "pc",
+    "computer",
+    "server",
+    "nas",
+    "wake on lan",
+    "wol",
+    "einschalten",
+    "hochfahren",
+    "webhook",
+    "ssh",
+    "heimnetz",
+    "remote",
+    "fernsteuerung"
+  ],
+  "settings": [
+    {
+      "key": "mac",
+      "label": "MAC-Adresse des PCs",
+      "type": "text",
+      "default": "",
+      "description": "z. B. AA:BB:CC:DD:EE:FF (Wake-on-LAN muss im BIOS/Netzwerkadapter aktiv sein). Mehrere: „Gaming-PC=AA:BB:…; NAS=11:22:…“"
+    },
+    {
+      "key": "broadcast",
+      "label": "Broadcast-Adresse",
+      "type": "text",
+      "default": "255.255.255.255",
+      "description": "Meist 255.255.255.255 oder z. B. 192.168.178.255",
+      "minLevel": 1
+    },
+    {
+      "key": "webhooks",
+      "label": "Webhooks",
+      "type": "text",
+      "default": "",
+      "description": "Name=URL, getrennt durch „;“ – z. B. „Kino=http://192.168.1.5:8123/api/webhook/kino“. http nur im Heimnetz.",
+      "minLevel": 1
+    },
+    {
+      "key": "ssh_host",
+      "label": "SSH-Server",
+      "type": "text",
+      "default": "",
+      "description": "IP im Heimnetz, optional mit Port: 192.168.1.10:22",
+      "minLevel": 1
+    },
+    {
+      "key": "ssh_user",
+      "label": "SSH-Benutzer",
+      "type": "text",
+      "default": "",
+      "minLevel": 1
+    },
+    {
+      "key": "ssh_password",
+      "label": "SSH-Passwort",
+      "type": "secret",
+      "default": "",
+      "description": "Bleibt verschlüsselt im App-Speicher. Tipp: eigenen Benutzer mit eingeschränkten Rechten anlegen.",
+      "minLevel": 1
+    },
+    {
+      "key": "ssh_commands",
+      "label": "Erlaubte SSH-Befehle",
+      "type": "text",
+      "default": "",
+      "description": "Name=Befehl, getrennt durch „;“ – z. B. „NAS neustarten=sudo reboot; Backup=/home/pi/backup.sh“. Nur diese Befehle sind ausführbar.",
+      "minLevel": 1
+    }
+  ],
+  "actions": [
+    {
+      "id": "wake",
+      "title": "PC einschalten",
+      "icon": "power_settings_new",
+      "risk": "low",
+      "utterances": [
+        "(schalte|schalt|mach|fahr|fahre) [den|meinen] (pc|computer|rechner|server|nas) (an|ein|hoch)",
+        "(schalte|schalt|fahr|fahre) [den|meinen] {name} (pc|computer|rechner|server) (an|ein|hoch)",
+        "(weck|wecke) [den|meinen] (pc|computer|rechner|server|nas) [auf]",
+        "(pc|computer|rechner) (an|einschalten|hochfahren)",
+        "(sende|schick) wake on lan [an] [den|meinen] {name}"
+      ],
+      "params": [
+        {
+          "name": "name",
+          "label": "Gerät",
+          "type": "text",
+          "required": false
+        }
+      ],
+      "handler": {
+        "type": "builtin",
+        "builtin": "remote.wake"
+      }
+    },
+    {
+      "id": "webhook",
+      "title": "Webhook auslösen",
+      "icon": "bolt",
+      "risk": "medium",
+      "utterances": [
+        "(löse|loese|starte) [den] webhook {name} [aus]",
+        "webhook {name}"
+      ],
+      "params": [
+        {
+          "name": "name",
+          "label": "Webhook",
+          "type": "text",
+          "required": true
+        }
+      ],
+      "handler": {
+        "type": "builtin",
+        "builtin": "remote.webhook"
+      }
+    },
+    {
+      "id": "ssh",
+      "title": "Server-Befehl ausführen",
+      "icon": "terminal",
+      "risk": "high",
+      "description": "Führt nur Befehle aus der Liste in den Einstellungen aus – nach deiner Bestätigung.",
+      "utterances": [
+        "(führe|fuehre) [den befehl] {name} (aus|auf dem server aus)",
+        "server[-| ]befehl {name}"
+      ],
+      "params": [
+        {
+          "name": "name",
+          "label": "Befehl",
+          "type": "text",
+          "required": true
+        }
+      ],
+      "handler": {
+        "type": "builtin",
+        "builtin": "remote.ssh"
+      }
+    }
+  ],
+  "changelog": [
+    "1.0.0: Erste Version – Wake-on-LAN, Webhooks, SSH-Befehle aus einer festen Liste"
+  ]
+}

@@ -197,6 +197,15 @@ fun AetherRoot(container: AppContainer) {
                             }
                         }
 
+                        // 0.9: Fokus-Countdown, Gastprofil, Gäste-WLAN-QR, Entsperren per Displaysperre.
+                        if (!needsConsent) {
+                            com.aether.home.ui.home.FocusBadge(container, onStop = { vm.toggleFocus() }, modifier = Modifier.align(androidx.compose.ui.Alignment.TopEnd))
+                            if (s.guestMode) com.aether.home.ui.home.GuestBadge(onTap = { vm.setGuestMode(false) }, modifier = Modifier.align(androidx.compose.ui.Alignment.TopStart))
+                            val wifiQr by vm.wifiQr.collectAsStateWithLifecycle()
+                            if (wifiQr && s.guestWifiSsid.isNotBlank()) com.aether.home.ui.home.GuestWifiDialog(s.guestWifiSsid, s.guestWifiPassword, s.guestWifiHidden, onDismiss = { vm.dismissGuestWifi() })
+                            com.aether.home.ui.home.ProfileGate(vm)
+                        }
+
                         // Privatsphäre-Modus: deutlich rot markiert, auf jedem Bildschirm.
                         if (s.privacyMode && !needsConsent) com.aether.home.ui.home.PrivacyIndicator(onDisable = { vm.setPrivacy(false) })
 

@@ -32,12 +32,12 @@ class ConnectorStoreTest {
 
     @Test fun exactlyTheTenStartConnectorsInTheRightCategories() {
         val byCategory = manifests.groupBy({ it.categoryEnum }, { it.id })
-        assertEquals(15, manifests.size)
+        assertEquals(18, manifests.size)
         assertEquals(setOf("aether.whatsapp", "aether.messenger"), byCategory[ConnectorCategory.COMMUNICATION]?.toSet())
-        assertEquals(setOf("aether.weather", "aether.email", "aether.calendar", "aether.lists", "aether.transit"), byCategory[ConnectorCategory.ORGANIZATION]?.toSet())
-        assertEquals(setOf("aether.music", "aether.images", "aether.camera", "aether.imagegen"), byCategory[ConnectorCategory.MEDIA]?.toSet())
+        assertEquals(setOf("aether.weather", "aether.email", "aether.calendar", "aether.lists", "aether.transit", "aether.translate"), byCategory[ConnectorCategory.ORGANIZATION]?.toSet())
+        assertEquals(setOf("aether.music", "aether.images", "aether.camera", "aether.imagegen", "aether.spotify"), byCategory[ConnectorCategory.MEDIA]?.toSet())
         assertEquals(setOf("aether.lights", "aether.heating"), byCategory[ConnectorCategory.SMART_HOME]?.toSet())
-        assertEquals(setOf("aether.apps", "aether.sysmon"), byCategory[ConnectorCategory.SYSTEM]?.toSet())
+        assertEquals(setOf("aether.apps", "aether.sysmon", "aether.remote"), byCategory[ConnectorCategory.SYSTEM]?.toSet())
     }
 
     @Test fun indexMatchesManifests() {
@@ -132,8 +132,8 @@ class ConnectorStoreTest {
         ManifestParser.parseManifest(good.replaceFirst("{", "{\"futureField\": {\"a\": 1},"))
     }
 
-    @Test fun highRiskActionsAreTheCommunicatingOnes() {
+    @Test fun highRiskActionsAreCommunicatingOrServerCommands() {
         val high = manifests.flatMap { m -> m.actions.filter { it.risk == ActionRisk.HIGH }.map { m.id } }.toSet()
-        assertEquals(setOf("aether.whatsapp", "aether.messenger", "aether.email"), high)
+        assertEquals(setOf("aether.whatsapp", "aether.messenger", "aether.email", "aether.remote"), high)
     }
 }

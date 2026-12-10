@@ -147,6 +147,20 @@ data class AppSettings(
     val cloudVisionModel: String = com.aether.home.core.cloud.SambaNova.DEFAULT_VISION_MODEL,
     /** Lokal-Only: nie Cloud, auch wenn Internet da ist. */
     val aiLocalOnly: Boolean = false,
+    // ── seit 0.9.0: Dashboard-Werkzeuge ──
+    /** Schnell-Kacheln auf dem Dashboard. */
+    val dashboardTiles: Boolean = true,
+    /** Gastprofil: persönliche Konnektoren und Mini-Memory gesperrt, Entsperren mit der Gerätesperre. */
+    val guestMode: Boolean = false,
+    val guestWifiSsid: String = "",
+    val guestWifiPassword: String = "",
+    val guestWifiHidden: Boolean = false,
+    /** Routine, die ein beliebiger NFC-Tag auslöst (leer = aus). */
+    val nfcRoutineId: String = "",
+    /** Ende des laufenden Fokus-Modus (0 = keiner). */
+    val focusEndsAt: Long = 0L,
+    /** „Nicht stören“ wurde vom Fokus-Modus eingeschaltet (nur dann am Ende wieder aus). */
+    val focusDnd: Boolean = false,
 )
 
 /** Alle Einstellungen lokal in DataStore – keine Cloud-Synchronisierung, kein Tracking. */
@@ -197,6 +211,14 @@ class SettingsRepository(private val context: Context) {
         val CLOUD_MODEL = stringPreferencesKey("cloud_model")
         val CLOUD_VISION = stringPreferencesKey("cloud_vision_model")
         val LOCAL_ONLY = booleanPreferencesKey("ai_local_only")
+        val TILES = booleanPreferencesKey("dashboard_tiles")
+        val GUEST = booleanPreferencesKey("guest_mode")
+        val WIFI_SSID = stringPreferencesKey("guest_wifi_ssid")
+        val WIFI_PASS = stringPreferencesKey("guest_wifi_password")
+        val WIFI_HIDDEN = booleanPreferencesKey("guest_wifi_hidden")
+        val NFC_ROUTINE = stringPreferencesKey("nfc_routine")
+        val FOCUS_END = longPreferencesKey("focus_ends_at")
+        val FOCUS_DND = booleanPreferencesKey("focus_dnd")
         val BRIEFING = booleanPreferencesKey("briefing_enabled")
         val BRIEFING_WINDOW = stringPreferencesKey("briefing_window")
         val BRIEFING_LAST = stringPreferencesKey("briefing_last_date")
@@ -265,6 +287,14 @@ class SettingsRepository(private val context: Context) {
                 cloudModel = (p[Keys.CLOUD_MODEL] ?: d.cloudModel).ifBlank { d.cloudModel },
                 cloudVisionModel = (p[Keys.CLOUD_VISION] ?: d.cloudVisionModel).ifBlank { d.cloudVisionModel },
                 aiLocalOnly = p[Keys.LOCAL_ONLY] ?: d.aiLocalOnly,
+                dashboardTiles = p[Keys.TILES] ?: d.dashboardTiles,
+                guestMode = p[Keys.GUEST] ?: d.guestMode,
+                guestWifiSsid = p[Keys.WIFI_SSID] ?: d.guestWifiSsid,
+                guestWifiPassword = p[Keys.WIFI_PASS] ?: d.guestWifiPassword,
+                guestWifiHidden = p[Keys.WIFI_HIDDEN] ?: d.guestWifiHidden,
+                nfcRoutineId = p[Keys.NFC_ROUTINE] ?: d.nfcRoutineId,
+                focusEndsAt = p[Keys.FOCUS_END] ?: d.focusEndsAt,
+                focusDnd = p[Keys.FOCUS_DND] ?: d.focusDnd,
                 briefingEnabled = p[Keys.BRIEFING] ?: d.briefingEnabled,
                 briefingWindow = p[Keys.BRIEFING_WINDOW] ?: d.briefingWindow,
                 briefingLastDate = p[Keys.BRIEFING_LAST] ?: d.briefingLastDate,
@@ -325,6 +355,13 @@ class SettingsRepository(private val context: Context) {
     suspend fun setCloudModel(model: String) = edit { it[Keys.CLOUD_MODEL] = model.trim().take(80) }
     suspend fun setCloudVisionModel(model: String) = edit { it[Keys.CLOUD_VISION] = model.trim().take(80) }
     suspend fun setAiLocalOnly(on: Boolean) = edit { it[Keys.LOCAL_ONLY] = on }
+    suspend fun setDashboardTiles(on: Boolean) = edit { it[Keys.TILES] = on }
+    suspend fun setGuestMode(on: Boolean) = edit { it[Keys.GUEST] = on }
+    suspend fun setGuestWifi(ssid: String, password: String, hidden: Boolean) = edit {
+        it[Keys.WIFI_SSID] = ssid.take(32); it[Keys.WIFI_PASS] = password.take(63); it[Keys.WIFI_HIDDEN] = hidden
+    }
+    suspend fun setNfcRoutine(id: String) = edit { it[Keys.NFC_ROUTINE] = id }
+    suspend fun setFocus(endsAt: Long, dnd: Boolean) = edit { it[Keys.FOCUS_END] = endsAt; it[Keys.FOCUS_DND] = dnd }
 
     /** Übernimmt einmalig einen beim Build hinterlegten Standard-Key (nie im Quellcode). */
     suspend fun seedCloudKey(defaultKey: String) = edit {

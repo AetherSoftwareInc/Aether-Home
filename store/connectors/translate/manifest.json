@@ -1,0 +1,165 @@
+{
+  "schemaVersion": 1,
+  "id": "aether.translate",
+  "name": "Übersetzer & Vokabeln",
+  "version": "1.0.0",
+  "versionCode": 1,
+  "category": "organization",
+  "icon": "translate",
+  "author": "Aether Home",
+  "description": "Übersetzt Wörter und Sätze: „Was heißt Guten Morgen auf Polnisch?“. Online über die SambaNova-KI (natürliche Übersetzungen), ohne Internet oder im Lokal-Modus mit Google-ML-Kit-Sprachpaketen direkt auf dem Gerät (Deutsch, Englisch, Polnisch, Russisch, Ukrainisch, Französisch, Spanisch, Italienisch, Türkisch, Niederländisch).",
+  "tags": [
+    "übersetzen",
+    "uebersetzen",
+    "übersetzer",
+    "vokabeln",
+    "sprache",
+    "englisch",
+    "polnisch",
+    "russisch",
+    "französisch",
+    "spanisch",
+    "was heißt",
+    "wie sagt man",
+    "organisation"
+  ],
+  "network": {
+    "allowedHosts": [
+      "api.sambanova.ai"
+    ]
+  },
+  "settings": [
+    {
+      "key": "default_target",
+      "label": "Standard-Zielsprache",
+      "type": "choice",
+      "default": "en",
+      "options": [
+        {
+          "value": "en",
+          "label": "Englisch"
+        },
+        {
+          "value": "pl",
+          "label": "Polnisch"
+        },
+        {
+          "value": "ru",
+          "label": "Russisch"
+        },
+        {
+          "value": "uk",
+          "label": "Ukrainisch"
+        },
+        {
+          "value": "fr",
+          "label": "Französisch"
+        },
+        {
+          "value": "es",
+          "label": "Spanisch"
+        },
+        {
+          "value": "it",
+          "label": "Italienisch"
+        },
+        {
+          "value": "tr",
+          "label": "Türkisch"
+        },
+        {
+          "value": "nl",
+          "label": "Niederländisch"
+        }
+      ]
+    },
+    {
+      "key": "offline_models",
+      "label": "Sprachpakete für offline laden",
+      "type": "choice",
+      "default": "wifi",
+      "options": [
+        {
+          "value": "wifi",
+          "label": "Nur im WLAN"
+        },
+        {
+          "value": "any",
+          "label": "Auch mobil"
+        },
+        {
+          "value": "never",
+          "label": "Nie (nur online)"
+        }
+      ],
+      "description": "Je Sprache ca. 30 MB, einmalig, im App-Speicher.",
+      "minLevel": 1
+    }
+  ],
+  "actions": [
+    {
+      "id": "translate",
+      "title": "Übersetzen",
+      "icon": "translate",
+      "risk": "low",
+      "utterances": [
+        "(übersetze|übersetz|uebersetze|uebersetz) [mir] {text} (ins|auf|in) {lang}",
+        "was (heißt|heisst|bedeutet) {text} auf {lang}",
+        "wie sagt man {text} auf {lang}"
+      ],
+      "params": [
+        {
+          "name": "text",
+          "label": "Text",
+          "type": "text",
+          "required": true
+        },
+        {
+          "name": "lang",
+          "label": "Sprache",
+          "type": "text",
+          "required": false
+        }
+      ],
+      "handler": {
+        "type": "builtin",
+        "builtin": "translate.text"
+      }
+    },
+    {
+      "id": "to_german",
+      "title": "Ins Deutsche",
+      "icon": "translate",
+      "risk": "low",
+      "utterances": [
+        "(übersetze|übersetz|uebersetze|uebersetz) [mir] {text} (aus dem|vom) {lang}",
+        "was (heißt|heisst|bedeutet) {text} auf deutsch",
+        "(übersetze|übersetz|uebersetze|uebersetz) [mir] {text} (ins|auf) deutsch[e]"
+      ],
+      "params": [
+        {
+          "name": "text",
+          "label": "Text",
+          "type": "text",
+          "required": true
+        },
+        {
+          "name": "lang",
+          "label": "Sprache",
+          "type": "text",
+          "required": false
+        }
+      ],
+      "handler": {
+        "type": "builtin",
+        "builtin": "translate.text",
+        "args": {
+          "to": "de"
+        }
+      }
+    }
+  ],
+  "changelog": [
+    "1.0.0: Erste Version – SambaNova online, ML Kit offline, 10 Sprachen"
+  ]
+}
