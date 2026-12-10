@@ -41,7 +41,7 @@ import java.time.ZonedDateTime
 
 /**
  * Fähigkeiten seit 0.7: Dateiversand (WhatsApp/Messenger), Systemverwaltung, Listen & Notizen,
- * System-/Netzwerk-Monitor, ÖPNV-Abfahrten, Quick-Drop/Intercom.
+ * System-/Netzwerk-Monitor, ÖPNV-Abfahrten, Aether Fast Drop/Intercom.
  */
 class ExtraBuiltins(
     private val context: Context,
@@ -133,7 +133,7 @@ class ExtraBuiltins(
     private suspend fun resolveFile(kind: FileKind, source: FileSource): SharedFile? = when (source) {
         FileSource.CAMERA -> camera()?.let { bmp -> try { files.fromBitmap(bmp) } finally { bmp.recycle() } }
         FileSource.LATEST -> {
-            // 0. zuletzt von Aether erzeugtes/gezeigtes Bild, 1. zuletzt per Quick-Drop empfangen, 2. neuestes Foto, 3. Auswahl
+            // 0. zuletzt von Aether erzeugtes/gezeigtes Bild, 1. zuletzt per Aether Fast Drop empfangen, 2. neuestes Foto, 3. Auswahl
             (if (kind == FileKind.IMAGE || kind == FileKind.ANY) files.recentImage()?.let { files.fromPrivateFile(it, "image/jpeg") } else null)
                 ?: link().latestFile { FileRequests.matches(kind, it) }?.let { (item, f) -> files.fromPrivateFile(f, item.mime) }
                 ?: (if (kind == FileKind.IMAGE || kind == FileKind.ANY) files.latestImage() else null)

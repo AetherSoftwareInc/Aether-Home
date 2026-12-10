@@ -112,6 +112,9 @@ class CloudLlm(
                 localAvailable = localAvailable,
             ),
         )
+        if (_ui.value.decision != d) {
+            Log.d(TAG, "Anbieter=${st.cloudProvider.id}, Route=${d.route}, Grund=${d.reason}")
+        }
         _ui.value = _ui.value.copy(decision = d)
         return d
     }
@@ -153,7 +156,7 @@ class CloudLlm(
                 } catch (e: CloudException) {
                     last = e
                     if (e.failure != CloudFailure.MODEL) break
-                    Log.w(TAG, "Modell $model abgelehnt – nächstes")
+                    Log.w(TAG, "Anbieter=${p.id}, Modell abgelehnt – nächstes")
                     // Alle bekannten Modelle abgelehnt → einmal die aktuelle Modell-Liste des Anbieters fragen.
                     if (i >= candidates.size && !discovered) {
                         discovered = true
@@ -163,6 +166,7 @@ class CloudLlm(
             }
             val e = last ?: CloudException(CloudFailure.BAD_RESPONSE, "Keine Antwort")
             if (!cancelled) {
+                Log.w(TAG, "Anbieter=${p.id}, Anfrage fehlgeschlagen: ${e.failure}")
                 health.onFailure(e.failure, retryAfter)
                 _ui.value = _ui.value.copy(lastError = "${CloudErrors.describe(e.failure)}: ${e.message}".take(160))
             }

@@ -1,7 +1,9 @@
 package com.aether.home.voice
 
 import android.content.Context
+import android.media.AudioAttributes
 import android.media.AudioDeviceCallback
+import android.media.AudioFocusRequest
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
@@ -35,11 +37,29 @@ class AudioRouter(context: Context, settings: SettingsRepository, scope: Corouti
 
     private val am = context.getSystemService(AudioManager::class.java)
     private val main = Handler(Looper.getMainLooper())
+    private val commandFocus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+        .setAudioAttributes(assistantAudioAttributes)
+        .build()
+
+    fun requestCommandFocus(): Boolean =
+        am.requestAudioFocus(commandFocus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+
+    fun releaseCommandFocus() { am.abandonAudioFocusRequest(commandFocus) }
+
+    fun speechOutput(): String? = am.outputsFor(assistantAudioAttributes).firstOrNull()?.let { output ->
+        when (output.type) {
+            AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> "Handy"
+            else -> output.productName?.toString()?.takeIf { it.isNotBlank() }
+        }
+    }
 
     @Volatile var source: MicSource = MicSource.BUILTIN
         private set
     @Volatile private var capturing = false
     @Volatile private var scoStartedByUs = false
+
+    private val _input = MutableStateFlow<AudioDeviceInfo?>(null)
+    val input: StateFlow<AudioDeviceInfo?> = _input.asStateFlow()
 
     private val _bluetoothConnected = MutableStateFlow(false)
     /** Ist gerade ein Bluetooth-Audiogerät verbunden (Box oder Headset)? */
@@ -51,7 +71,7 @@ class AudioRouter(context: Context, settings: SettingsRepository, scope: Corouti
     }
 
     init {
-        scope.launch { settings.settings.collect { s -> if (s.micSource != source) { source = s.micSource; if (capturing) applyForCapture() } } }
+        scope.launch { settings.settings.collect { s -> if (s.micSource != source) { source = s.micSource; onDevicesChanged() } } }
         runCatching { am.registerAudioDeviceCallback(callback, main) }
         onDevicesChanged()
     }
@@ -64,7 +84,17 @@ class AudioRouter(context: Context, settings: SettingsRepository, scope: Corouti
     fun preferredInput(): AudioDeviceInfo? = when (source) {
         MicSource.BUILTIN -> builtInMic()
         MicSource.HEADSET -> headsetMicInput() ?: builtInMic()
+        MicSource.USB -> usbMic() ?: builtInMic()
     }
+
+    private fun usbMic(): AudioDeviceInfo? = am.getDevices(AudioManager.GET_DEVICES_INPUTS).firstOrNull {
+        it.type == AudioDeviceInfo.TYPE_USB_DEVICE || it.type == AudioDeviceInfo.TYPE_USB_HEADSET ||
+            it.type == AudioDeviceInfo.TYPE_USB_ACCESSORY
+    }
+
+    /** Android-Spracherkennung mit einer expliziten Eingabe, wenn USB das Routing beeinflussen könnte. */
+    fun commandInput(): AudioDeviceInfo? =
+        if (Build.VERSION.SDK_INT >= 33 && source != MicSource.HEADSET && usbMic() != null) preferredInput() else null
 
     private fun headsetMicInput(): AudioDeviceInfo? =
         am.getDevices(AudioManager.GET_DEVICES_INPUTS).firstOrNull { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO || isBleHeadset(it) }
@@ -85,6 +115,7 @@ class AudioRouter(context: Context, settings: SettingsRepository, scope: Corouti
 
     private fun applyForCapture() {
         when (source) {
+            MicSource.USB -> releaseCommunicationDevice()
             MicSource.BUILTIN -> {
                 // Niemals SCO: falls eine andere App/ein früherer Lauf es aktiviert hat, zurücksetzen.
                 releaseCommunicationDevice()
@@ -119,6 +150,7 @@ class AudioRouter(context: Context, settings: SettingsRepository, scope: Corouti
     }
 
     private fun onDevicesChanged() {
+        _input.value = preferredInput()
         val outputs = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
         _bluetoothConnected.value = outputs.any {
             it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
@@ -130,3 +162,13 @@ class AudioRouter(context: Context, settings: SettingsRepository, scope: Corouti
 
     companion object { private const val TAG = "AetherAudio" }
 }
+
+
+internal val assistantAudioAttributes = AudioAttributes.Builder()
+    .setUsage(AudioAttributes.USAGE_ASSISTANT)
+    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+    .build()
+
+internal fun AudioManager.outputsFor(attributes: AudioAttributes): List<AudioDeviceInfo> =
+    if (Build.VERSION.SDK_INT >= 33) runCatching { getAudioDevicesForAttributes(attributes) }.getOrDefault(emptyList())
+    else emptyList()

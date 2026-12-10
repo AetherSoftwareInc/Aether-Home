@@ -148,19 +148,25 @@ class WakeWordController(
                         c.paused -> _state.value = WakeState.CAPTURING
                         !c.enabled -> _state.value = if (privacy) WakeState.PRIVACY else WakeState.DISABLED
                         !c.mic -> _state.value = WakeState.NO_PERMISSION
-                        !source.isAvailable -> _state.value = WakeState.UNAVAILABLE
                         !c.allowedByPower -> _state.value = WakeState.PAUSED_BY_POWER_MODE
                         spotter.isAvailable -> {
-                            _state.value = WakeState.LISTENING_OFFLINE
-                            spotterLoop(c.sensitivity)
-                            // Spotter ausgefallen -> bisherige Erkennung
+                            val input = audioRouter?.input ?: kotlinx.coroutines.flow.flowOf(null)
+                            val keyword = profile.map { it.spotterTag }.distinctUntilChanged()
+                            combine(spotter.playbackMode, input, keyword, ::Triple)
+                                .collectLatest { (mode, device, tag) ->
+                                _state.value = WakeState.LISTENING_OFFLINE
+                                spotterLoop(c.sensitivity, mode, device, tag)
+                                if (source.isAvailable) {
+                                    _state.value = WakeState.LISTENING
+                                    listenLoop()
+                                } else _state.value = WakeState.UNAVAILABLE
+                            }
+                        }
+                        source.isAvailable -> {
                             _state.value = WakeState.LISTENING
                             listenLoop()
                         }
-                        else -> {
-                            _state.value = WakeState.LISTENING
-                            listenLoop()
-                        }
+                        else -> _state.value = WakeState.UNAVAILABLE
                     }
                 }
         } finally {
@@ -177,7 +183,9 @@ class WakeWordController(
         if (!hasMicPermission()) return CaptureResult.NoPermission
         if (!withContext(Dispatchers.Main) { source.isAvailable }) return CaptureResult.Unavailable
         paused.value = true
-        audioRouter?.beginCapture()
+        val router = audioRouter
+        val focus = router?.requestCommandFocus() == true
+        router?.beginCapture()
         try {
             return mutex.withLock {
                 delay(150) // dem Recognizer nach einem Abbruch kurz Zeit geben
@@ -187,7 +195,8 @@ class WakeWordController(
                 }
             }
         } finally {
-            audioRouter?.endCapture()
+            router?.endCapture()
+            if (focus) router?.releaseCommandFocus()
             paused.value = false
         }
     }
@@ -225,10 +234,10 @@ class WakeWordController(
      * [captureUtterance] auf (das pausiert diese Schleife und gibt das Mikrofon frei).
      * Kehrt zurück, wenn der Spotter dauerhaft nicht funktioniert.
      */
-    private suspend fun spotterLoop(sensitivity: Int) {
+    private suspend fun spotterLoop(sensitivity: Int, mode: WakeAudio, device: android.media.AudioDeviceInfo?, tag: String) {
         var failures = 0
         while (currentCoroutineContext().isActive) {
-            val hit = spotter.awaitKeyword(sensitivity) { tag -> tag.equals(profile.value.spotterTag, ignoreCase = true) }
+            val hit = spotter.awaitKeyword(sensitivity, mode, device, tag)
             if (!hit) {
                 if (!spotter.isAvailable || ++failures >= 5) return
                 delay(2_000L * failures) // Mikrofon evtl. kurz von einer anderen App belegt
@@ -236,6 +245,7 @@ class WakeWordController(
             }
             failures = 0
             val word = profile.value.wakeWord
+            if (tag != profile.value.spotterTag) continue
             _lastHeard.value = word
             _events.tryEmit(WakeEvent(WakeWordDecision(true, 1.0, word.lowercase(), "Offline-Erkennung"), null))
             if (!isAppVisible()) onWakeInBackground()
@@ -250,10 +260,13 @@ class WakeWordController(
 
     private suspend fun listenOnce(): ListenResult {
         val offlineOnly = settings.current().aiLocalOnly
-        return listenOnce(offlineOnly)
+        val input = audioRouter?.commandInput()
+        return kotlinx.coroutines.withTimeoutOrNull(if (input == null) 25_000L else 16_000L) {
+            listenOnce(offlineOnly, input)
+        } ?: ListenResult.Failed(SpeechRecognizer.ERROR_SPEECH_TIMEOUT)
     }
 
-    private suspend fun listenOnce(offlineOnly: Boolean): ListenResult = withContext(Dispatchers.Main) {
+    private suspend fun listenOnce(offlineOnly: Boolean, input: android.media.AudioDeviceInfo?): ListenResult = withContext(Dispatchers.Main) {
         suspendCancellableCoroutine { cont ->
             val finished = AtomicBoolean(false)
             fun finish(result: ListenResult) {
@@ -264,7 +277,7 @@ class WakeWordController(
                     finish(if (alternatives.isEmpty()) ListenResult.Failed(SpeechRecognizer.ERROR_NO_MATCH) else ListenResult.Heard(alternatives))
 
                 override fun onError(code: Int) = finish(ListenResult.Failed(code))
-            }, offlineOnly = offlineOnly)
+            }, offlineOnly = offlineOnly, input = input)
             cont.invokeOnCancellation { mainHandler.post { source.cancel(token) } }
         }
     }

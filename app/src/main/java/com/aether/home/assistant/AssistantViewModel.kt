@@ -164,7 +164,7 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
                 }
             }
         }
-        // Intercom & Quick-Drop vom anderen Gerät.
+        // Intercom & Aether Fast Drop vom anderen Gerät.
         viewModelScope.launch {
             c.link.events.collect { e ->
                 c.idle.onUserActivity()
@@ -185,7 +185,7 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
                         append(ChatMessage.Role.NOTICE, com.aether.home.core.sync.DropLogic.describe(item) + if (item.kind != com.aether.home.core.sync.DropKind.FILE) " (in der Zwischenablage)" else "")
                         c.proactive.showCard(
                             com.aether.home.core.cards.AnswerCard(
-                                com.aether.home.core.cards.CardKind.DROP, "Quick-Drop", "Von ${item.from}",
+                                com.aether.home.core.cards.CardKind.DROP, "Aether Fast Drop", "Von ${item.from}",
                                 listOf(if (item.kind == com.aether.home.core.sync.DropKind.FILE) item.fileName.substringAfter('_') else item.text.take(300)),
                                 actions = listOf("Öffnen" to "@drop:${item.id}"),
                                 durationMs = 60_000,
@@ -262,6 +262,16 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
         lastInputAt = now
         lastUserResolved = resolved
 
+        val volume = com.aether.home.core.media.MediaVolumeCommand.parse(clean, c.wakeWord.profile.value.wakeWord)
+        if (volume != null) {
+            val changed = c.media.volume(volume.direction)
+            reply(if (changed) volume.feedback else "Die Medienlautstärke lässt sich gerade nicht ändern.", speak = false)
+            return false
+        }
+        if (com.aether.home.core.media.NowPlayingQuestion.matches(clean, c.wakeWord.profile.value.wakeWord)) {
+            reply(currentTrack())
+            return false
+        }
         if (handleAwaiting(clean)) return false
         awaitingSkill?.let { (id, original) ->
             awaitingSkill = null
@@ -309,18 +319,14 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
         if (confirmWords.any { clean.equals(it, ignoreCase = true) } && _pending.value != null) {
             confirmPending(); return false
         }
-        if (handleConnectorCommand(resolved)) return false
-        // Fehlender/ausgeschalteter Skill? Gezielt anbieten statt die KI raten zu lassen.
-        c.connectors.suggestSkill(resolved)?.let { sug ->
-            awaitingSkill = sug.connectorId to resolved
-            val q = if (sug.installed) "Dafür brauche ich den Skill „${sug.name}“ – soll ich ihn aktivieren?"
-            else "Dafür brauche ich den Skill „${sug.name}“ – soll ich ihn herunterladen und aktivieren?"
-            append(ChatMessage.Role.AETHER, q, ChatAction(if (sug.installed) "Aktivieren" else "Herunterladen & aktivieren", ChatAction.Kind.ACTIVATE_SKILL, sug.connectorId))
-            lastReply = q
-            _status.value = AssistantStatus.IDLE
-            speak(q)
-            return false
+        if (!c.guestMode && c.privateSpotify.enabled) {
+            when (clean.trimEnd('.', '!', '?').lowercase(java.util.Locale.GERMAN)) {
+                "spotify verbinden" -> { reply(c.privateSpotify.beginConnection()); return false }
+                "spotify trennen" -> { reply(c.privateSpotify.disconnect()); return false }
+            }
         }
+        if (handleConnectorCommand(resolved)) return false
+        if (offerSkill(resolved)) return false
         // „Wie lautet X?“ – nur beantworten, wenn wirklich etwas gemerkt ist; sonst normal weiter (KI).
         (com.aether.home.core.tools.MiniMemory.parse(resolved) as? com.aether.home.core.tools.MemoryCommand.Recall)?.let { q ->
             if (!c.guestMode) c.memory.find(q.query)?.let { reply(com.aether.home.core.tools.MiniMemory.answer(it)); return false }
@@ -328,7 +334,7 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
         val aiActive = c.ai.available()
         c.brain.known(resolved, aiAvailable = aiActive)?.let { reply(it); return false }
         if (aiActive && answerWithAi(clean, resolved)) return false
-        reply(c.brain.reply(resolved, _messages.value))
+        reply(c.ai.unavailableReason() ?: c.brain.reply(resolved, _messages.value))
         return false
     }
 
@@ -363,10 +369,16 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
         } catch (e: CancellationException) {
             removeMessage(msgId)
             throw e
+        } catch (e: com.aether.home.ai.CloudException) {
+            removeMessage(msgId)
+            val provider = c.settings.current().cloudProvider.label
+            val reason = com.aether.home.core.cloud.CloudErrors.describe(e.failure)
+            reply("Cloud-KI ($provider) konnte nicht antworten: $reason.")
+            return true
         } catch (e: Exception) {
             removeMessage(msgId)
-            append(ChatMessage.Role.NOTICE, "Das KI-Modell konnte nicht antworten: ${e.message ?: "unbekannter Fehler"}. Prüfe Einstellungen → KI.")
-            return false
+            reply("Das KI-Modell konnte nicht antworten. Prüfe Einstellungen → KI.")
+            return true
         }
         if (answer == null) { removeMessage(msgId); return false }
         if (answer.fallbackReason != lastFallbackNotice) {
@@ -381,7 +393,7 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
             removeMessage(msgId)
             append(ChatMessage.Role.NOTICE, "Verstanden als: „$command“")
             c.householdAssistant.handle(command)?.let { replyHousehold(it); return true }
-            if (handleConnectorCommand(command)) return true
+            if (handleConnectorCommand(command) || offerSkill(command)) return true
             reply(answer.speech.ifBlank { "Das kann ich leider noch nicht." })
             return true
         }
@@ -493,6 +505,21 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
     }
 
     /** true, wenn die Eingabe ein Konnektor-Befehl war (ausgeführt oder zur Bestätigung vorgelegt). */
+    private suspend fun offerSkill(text: String): Boolean {
+        // Fehlender/ausgeschalteter Skill? Gezielt anbieten statt die KI raten zu lassen.
+        c.connectors.suggestSkill(text)?.let { sug ->
+            awaitingSkill = sug.connectorId to text
+            val q = if (sug.installed) "Dafür brauche ich den Skill „${sug.name}“ – soll ich ihn aktivieren?"
+            else "Dafür brauche ich den Skill „${sug.name}“ – soll ich ihn herunterladen und aktivieren?"
+            append(ChatMessage.Role.AETHER, q, ChatAction(if (sug.installed) "Aktivieren" else "Herunterladen & aktivieren", ChatAction.Kind.ACTIVATE_SKILL, sug.connectorId))
+            lastReply = q
+            _status.value = AssistantStatus.IDLE
+            speak(q)
+            return true
+        }
+        return false
+    }
+
     private suspend fun handleConnectorCommand(text: String): Boolean {
         val match = c.connectors.match(text) ?: return false
         if (match.confidence < MIN_CONFIDENCE) return false
@@ -633,6 +660,26 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
         }
     }
 
+    private fun currentTrack(): String {
+        c.nowPlaying.refresh()
+        val media = c.nowPlaying.state.value
+        if (media?.playing == true && media.packageName != com.aether.home.BuildConfig.APPLICATION_ID) {
+            val artist = media.artist?.takeIf { it.isNotBlank() }?.let { " von $it" }.orEmpty()
+            return "Gerade läuft „${media.title}“$artist auf ${media.app}."
+        }
+        val radio = c.radio.ui.value
+        if (radio.playing) {
+            val station = radio.station?.name ?: "Radio"
+            val song = radio.streamTitle?.takeIf { it.isNotBlank() }
+            return if (song != null) "Auf $station läuft „$song“."
+                else "$station läuft. Der Sender meldet gerade keinen Liedtitel."
+        }
+        if (!c.nowPlaying.hasAccess() && c.media.isMusicActive()) {
+            return "Für den Liedtitel brauche ich den Zugriff „Läuft gerade“. Den kannst du in den Android-Einstellungen freigeben."
+        }
+        return "Ich finde gerade keinen laufenden Titel."
+    }
+
     private suspend fun reply(text: String, speak: Boolean = true) {
         val safe = when (c.moderation.checkAssistantOutput(text)) {
             is ModerationVerdict.Blocked -> "Diese Antwort wurde vom Inhaltsfilter zurückgehalten."
@@ -737,7 +784,7 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
         }
     }
 
-    /** Knopf auf einer Karte: Befehl ausführen oder Quick-Drop-Element öffnen. */
+    /** Knopf auf einer Karte: Befehl ausführen oder Aether Fast Drop-Element öffnen. */
     fun onCardAction(command: String) {
         c.proactive.dismissCard()
         if (command.startsWith("@drop:")) { openDrop(command.removePrefix("@drop:")); return }
@@ -947,7 +994,7 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
         }
     }
 
-    // ───────────── Intercom & Quick-Drop ─────────────
+    // ───────────── Intercom & Aether Fast Drop ─────────────
 
     private suspend fun handleLink(cmd: com.aether.home.core.sync.LinkCommand) {
         when (cmd) {
@@ -963,7 +1010,7 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
                 if (items.isEmpty()) { reply("Es ist nichts angekommen."); return }
                 val lines = items.take(6).map { com.aether.home.core.sync.DropLogic.describe(it) }
                 _messages.update { (it + ChatMessage(nextId++, ChatMessage.Role.AETHER, "Zuletzt empfangen:", lines)).takeLast(MAX_HISTORY) }
-                c.proactive.showCard(com.aether.home.core.cards.AnswerCard.of(com.aether.home.core.cards.CardKind.DROP, "Quick-Drop", "${items.size} empfangen", lines, listOf("Neuestes öffnen" to "@drop:${items.first().id}")))
+                c.proactive.showCard(com.aether.home.core.cards.AnswerCard.of(com.aether.home.core.cards.CardKind.DROP, "Aether Fast Drop", "${items.size} empfangen", lines, listOf("Neuestes öffnen" to "@drop:${items.first().id}")))
                 speak("${items.size} Elemente empfangen. Das neueste: ${com.aether.home.core.sync.DropLogic.describe(items.first())}")
             }
         }

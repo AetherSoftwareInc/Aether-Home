@@ -27,10 +27,10 @@ import java.io.File
 data class SharedFile(val uri: Uri, val name: String, val mime: String, val size: Long)
 
 /**
- * Dateien für WhatsApp/Messenger/Quick-Drop bereitstellen.
+ * Dateien für WhatsApp/Messenger/Aether Fast Drop bereitstellen.
  *  - Auswahl über den System-Dateiauswähler ([FilePickerActivity]) – keine Speicher-Berechtigung nötig.
  *  - „das letzte Foto“: MediaStore (Bilder-Berechtigung).
- *  - Quick-Drop-Eingang: filesDir/drop/ (App-privat).
+ *  - Aether Fast Drop-Eingang: filesDir/drop/ (App-privat).
  * Geteilt wird immer über content://-URIs mit befristeter Leseberechtigung (FLAG_GRANT_READ_URI_PERMISSION).
  */
 class FileShare(private val context: Context) {

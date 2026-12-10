@@ -5,7 +5,7 @@ import kotlinx.serialization.json.Json
 import java.security.MessageDigest
 
 /*
- * Lokale Kopplung zweier Aether-Geräte im Heimnetz (Intercom & Quick-Drop) – ohne Cloud.
+ * Lokale Kopplung zweier Aether-Geräte im Heimnetz (Intercom & Aether Fast Drop) – ohne Cloud.
  *
  *  Erkennung: NSD/mDNS-Dienst „_aetherhome._tcp“.
  *  Transport: schlanker HTTP-Endpunkt (nur private IP-Adressen, nur mit Kopplungscode).
@@ -26,6 +26,7 @@ object LinkProtocol {
     const val MAX_SKEW_MS = 120_000L
 
     const val PATH_PING = "/v1/ping"
+    const val PATH_DEVICE_SETTINGS = "/v1/device-settings"
     const val PATH_ANNOUNCE = "/v1/announce"
     const val PATH_DROP = "/v1/drop"
     const val PATH_FILE = "/v1/file"
@@ -89,7 +90,10 @@ object LinkProtocol {
 }
 
 @Serializable
-data class LinkPing(val name: String, val mode: String = "", val version: Int = LinkProtocol.VERSION)
+data class LinkPing(val name: String, val mode: String = "", val version: Int = LinkProtocol.VERSION, val settingsAllowed: Boolean = false)
+
+@Serializable
+data class LinkedDeviceSettings(val wakeWord: String, val sensitivity: Int, val mic: String, val speakReplies: Boolean)
 
 /** Text-Durchsage (wird auf dem Zielgerät vorgelesen). */
 @Serializable
@@ -97,7 +101,7 @@ data class Announcement(val from: String, val text: String)
 
 enum class DropKind { TEXT, LINK, FILE, AUDIO }
 
-/** Quick-Drop: Text oder Link (Dateien kommen über [LinkProtocol.PATH_FILE]). */
+/** Aether Fast Drop: Text oder Link (Dateien kommen über [LinkProtocol.PATH_FILE]). */
 @Serializable
 data class DropPayload(val from: String, val text: String)
 
@@ -133,7 +137,7 @@ object DropLogic {
     }
 }
 
-/** Sprachbefehle für Durchsagen/Quick-Drop. */
+/** Sprachbefehle für Durchsagen/Aether Fast Drop. */
 sealed interface LinkCommand {
     data class Announce(val text: String) : LinkCommand
     data object SendClipboard : LinkCommand
@@ -142,7 +146,7 @@ sealed interface LinkCommand {
 
 object LinkParser {
     private val announce = Regex("^(?:aether[ ,]*)?(?:mach(?:e)? (?:eine |die )?)?(?:durchsage|ansage|intercom|sag (?:im|dem) (?:wohnzimmer|dashboard|anderen geraet|anderen gerät))[:,]?\\s+(.+)$", RegexOption.IGNORE_CASE)
-    private val inbox = Regex("\\b(quick ?drop|empfangene (dateien|links|nachrichten)|was (wurde|hat das handy) (mir )?geschickt)\\b", RegexOption.IGNORE_CASE)
+    private val inbox = Regex("\\b((?:aether )?(?:quick|fast)[ -]?drop|empfangene (dateien|links|nachrichten)|was (wurde|hat das handy) (mir )?geschickt)\\b", RegexOption.IGNORE_CASE)
     private val clip = Regex("\\b(schick|sende|teile?)\\b.*\\b(zwischenablage|klemmbrett)\\b", RegexOption.IGNORE_CASE)
 
     fun parse(input: String): LinkCommand? {

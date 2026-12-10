@@ -13,6 +13,9 @@ import com.aether.home.core.sync.DropKind
 import com.aether.home.core.sync.DropLogic
 import com.aether.home.core.sync.DropPayload
 import com.aether.home.core.sync.LinkPing
+import com.aether.home.core.sync.LinkedDeviceSettings
+import com.aether.home.core.wakeword.WakeWordProfile
+import com.aether.home.core.ai.DeviceMode
 import com.aether.home.core.sync.LinkProtocol
 import com.aether.home.data.SettingsRepository
 import com.aether.home.media.SharedFile
@@ -51,7 +54,7 @@ import java.security.MessageDigest
 import java.util.UUID
 
 /** Ein anderes Aether-Gerät im Heimnetz. */
-data class LinkPeer(val name: String, val host: String, val port: Int, val mode: String = "")
+data class LinkPeer(val name: String, val host: String, val port: Int, val mode: String = "", val settingsAllowed: Boolean = false)
 
 data class LinkUi(
     val enabled: Boolean = false,
@@ -71,7 +74,7 @@ sealed interface LinkEvent {
 }
 
 /**
- * Intercom & Quick-Drop zwischen zwei Aether-Geräten im Heimnetz – ohne Cloud.
+ * Intercom & Aether Fast Drop zwischen zwei Aether-Geräten im Heimnetz – ohne Cloud.
  *
  *  - Server: ein ServerSocket mit kleinem HTTP-Parser (keine zusätzliche Bibliothek, ~0 RAM im Leerlauf,
  *    1 wartender Thread). Läuft nur, wenn „Lokale Kopplung“ eingeschaltet und ein Kopplungscode gesetzt ist.
@@ -104,6 +107,7 @@ class LocalLink(
     private var serverJob: Job? = null
     private var registration: NsdManager.RegistrationListener? = null
     private val connections = Semaphore(4)
+    private val serviceSuffix = UUID.randomUUID().toString().take(8)
 
     fun start() {
         scope.launch(Dispatchers.IO) { _inbox.value = loadIndex() }
@@ -155,7 +159,7 @@ class LocalLink(
 
     private class Request(val method: String, val path: String, val query: Map<String, String>, val headers: Map<String, String>, val body: ByteArray?, val bodyFile: File?, val bodySha: String)
 
-    private fun handle(client: Socket) {
+    private suspend fun handle(client: Socket) {
         client.soTimeout = 15_000
         val remote = client.inetAddress?.hostAddress.orEmpty()
         val out = client.getOutputStream()
@@ -170,11 +174,35 @@ class LocalLink(
         }
         val req = parsed ?: return respond(out, 400, "{\"error\":\"ungültig\"}")
         try {
-            val ok = LinkProtocol.verify(code, req.headers[LinkProtocol.HEADER_TIME.lowercase()], req.headers[LinkProtocol.HEADER_SIG.lowercase()], req.path + rawQuery(req.query), req.bodySha, System.currentTimeMillis())
+            val pairingCode = code
+            val ok = LinkProtocol.verify(pairingCode, req.headers[LinkProtocol.HEADER_TIME.lowercase()], req.headers[LinkProtocol.HEADER_SIG.lowercase()], req.path + rawQuery(req.query), req.bodySha, System.currentTimeMillis())
             if (!ok) return respond(out, 401, "{\"error\":\"Kopplungscode passt nicht\"}")
             val from = req.headers[LinkProtocol.HEADER_FROM.lowercase()]?.let { URLDecoder.decode(it, "UTF-8") }?.take(40) ?: "Aether"
             when (req.path) {
-                LinkProtocol.PATH_PING -> respond(out, 200, LinkProtocol.json.encodeToString(LinkPing.serializer(), LinkPing(deviceName, deviceMode)))
+                LinkProtocol.PATH_PING -> {
+                    val current = settings.current()
+                    val allowed = current.linkManage && current.deviceMode == DeviceMode.STATIONARY
+                    respond(out, 200, LinkProtocol.json.encodeToString(LinkPing.serializer(), LinkPing(deviceName, deviceMode, settingsAllowed = allowed)))
+                }
+                LinkProtocol.PATH_DEVICE_SETTINGS -> {
+                    val current = settings.current()
+                    if (!current.linkEnabled || !current.linkManage || current.deviceMode != DeviceMode.STATIONARY || current.linkCode != pairingCode) {
+                        return respond(out, 403, """{"error":"Geräteverwaltung nicht freigegeben"}""")
+                    }
+                    val body = req.body ?: ByteArray(0)
+                    if (body.isNotEmpty()) {
+                        val change = LinkProtocol.json.decodeFromString(LinkedDeviceSettings.serializer(), body.toString(Charsets.UTF_8))
+                        if (!settings.applyLinkedDeviceSettings(change, pairingCode)) {
+                            return respond(out, 400, """{"error":"Einstellungen konnten nicht übernommen werden"}""")
+                        }
+                    }
+                    val saved = settings.current()
+                    val result = LinkedDeviceSettings(
+                        WakeWordProfile.decode(saved.wakeWordProfile).wakeWord,
+                        saved.wakeSensitivity, saved.micSource.name, saved.speakReplies,
+                    )
+                    respond(out, 200, LinkProtocol.json.encodeToString(LinkedDeviceSettings.serializer(), result))
+                }
                 LinkProtocol.PATH_ANNOUNCE -> {
                     val a = LinkProtocol.json.decodeFromString(Announcement.serializer(), String(req.body ?: ByteArray(0)))
                     _events.tryEmit(LinkEvent.Announce(from, a.text.take(LinkProtocol.MAX_TEXT)))
@@ -293,7 +321,7 @@ class LocalLink(
 
     private fun register(listenPort: Int) {
         val info = NsdServiceInfo()
-        info.serviceName = "Aether ${deviceName}".take(60)
+        info.serviceName = "Aether ${deviceName.take(42)} $serviceSuffix"
         info.serviceType = LinkProtocol.SERVICE_TYPE
         info.port = listenPort
         val l = object : NsdManager.RegistrationListener {
@@ -323,7 +351,7 @@ class LocalLink(
             override fun onStopDiscoveryFailed(t: String, e: Int) = Unit
             override fun onServiceLost(i: NsdServiceInfo) = Unit
             override fun onServiceFound(i: NsdServiceInfo) {
-                if (i.serviceName == "Aether ${deviceName}".take(60)) return
+                if (i.serviceName.endsWith(" $serviceSuffix")) return
                 scope.launch(Dispatchers.IO) {
                     resolveLock.withPermit {
                         // resolveService erlaubt nur eine Auflösung gleichzeitig
@@ -337,10 +365,13 @@ class LocalLink(
                         }.onFailure { done.complete(null) }
                         val r = kotlinx.coroutines.withTimeoutOrNull(3_000) { done.await() } ?: return@withPermit
                         @Suppress("DEPRECATION")
-                        val host = r.host?.hostAddress ?: return@withPermit
-                        if (!LinkProtocol.isPrivateAddress(host) || r.port == _ui.value.port && isOwnAddress(host)) return@withPermit
+                        val addresses = if (Build.VERSION.SDK_INT >= 34) r.hostAddresses else listOfNotNull(r.host)
+                        val host = addresses.sortedBy { it !is java.net.Inet4Address }
+                            .mapNotNull { it.hostAddress }
+                            .firstOrNull(LinkProtocol::isPrivateAddress) ?: return@withPermit
+                        if (r.port == _ui.value.port && isOwnAddress(host)) return@withPermit
                         val name = r.serviceName.removePrefix("Aether ").ifBlank { host }
-                        found[host] = LinkPeer(name, host, r.port)
+                        found["$host:${r.port}"] = LinkPeer(name, host, r.port)
                     }
                 }
             }
@@ -363,7 +394,7 @@ class LocalLink(
         val r = post(p, LinkProtocol.PATH_PING, emptyMap(), ByteArray(0), "application/json") ?: return null
         if (r.first != 200) return null
         val info = runCatching { LinkProtocol.json.decodeFromString(LinkPing.serializer(), r.second) }.getOrNull() ?: return null
-        return p.copy(name = info.name, mode = info.mode)
+        return p.copy(name = info.name, mode = info.mode, settingsAllowed = info.settingsAllowed)
     }
 
     // ─────────────────────────────── Client ───────────────────────────────
@@ -374,8 +405,16 @@ class LocalLink(
         return known.firstOrNull { it.mode == "STATIONARY" } ?: known.firstOrNull()
     }
 
+    suspend fun deviceSettings(peer: LinkPeer, change: LinkedDeviceSettings? = null): LinkedDeviceSettings? {
+        if (!_ui.value.enabled || !peer.settingsAllowed) return null
+        val body = change?.let { LinkProtocol.json.encodeToString(LinkedDeviceSettings.serializer(), it).toByteArray() } ?: ByteArray(0)
+        val response = post(peer, LinkProtocol.PATH_DEVICE_SETTINGS, emptyMap(), body, "application/json") ?: return null
+        if (response.first != 200) return null
+        return runCatching { LinkProtocol.json.decodeFromString(LinkedDeviceSettings.serializer(), response.second) }.getOrNull()
+    }
+
     suspend fun announce(text: String): String {
-        if (!_ui.value.enabled) return "Die lokale Kopplung ist aus (Einstellungen → Intercom & Quick-Drop)."
+        if (!_ui.value.enabled) return "Die lokale Kopplung ist aus (Einstellungen → Intercom & Aether Fast Drop)."
         val peers = _ui.value.peers.ifEmpty { discover() }
         if (peers.isEmpty()) return "Ich finde kein anderes Aether-Gerät im WLAN."
         val body = LinkProtocol.json.encodeToString(Announcement.serializer(), Announcement(deviceName, text.take(LinkProtocol.MAX_TEXT))).toByteArray()
@@ -417,14 +456,14 @@ class LocalLink(
     }
 
     suspend fun sendAudio(file: File): String {
-        if (!_ui.value.enabled) return "Die lokale Kopplung ist aus (Einstellungen → Intercom & Quick-Drop)."
+        if (!_ui.value.enabled) return "Die lokale Kopplung ist aus (Einstellungen → Intercom & Aether Fast Drop)."
         val peers = _ui.value.peers.ifEmpty { discover() }
         if (peers.isEmpty()) return noPeer()
         val ok = peers.count { postFile(it, LinkProtocol.PATH_AUDIO, mapOf("name" to "durchsage.m4a", "mime" to "audio/mp4"), file, "audio/mp4") == 200 }
         return if (ok > 0) "Sprach-Durchsage gesendet." else "Die Durchsage kam nicht an."
     }
 
-    private fun noPeer() = if (!_ui.value.enabled) "Die lokale Kopplung ist aus (Einstellungen → Intercom & Quick-Drop)." else "Ich finde kein anderes Aether-Gerät im WLAN."
+    private fun noPeer() = if (!_ui.value.enabled) "Die lokale Kopplung ist aus (Einstellungen → Intercom & Aether Fast Drop)." else "Ich finde kein anderes Aether-Gerät im WLAN."
 
     private fun headers(path: String, sha: String): Map<String, String> {
         val t = System.currentTimeMillis()
@@ -512,7 +551,7 @@ class LocalLink(
 
     private fun copyToClipboard(text: String) {
         scope.launch(Dispatchers.Main) {
-            runCatching { context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Aether Quick-Drop", text)) }
+            runCatching { context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Aether Fast Drop", text)) }
         }
     }
 

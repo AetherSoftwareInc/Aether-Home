@@ -102,12 +102,23 @@ private val WD: DateTimeFormatter = DateTimeFormatter.ofPattern("EE", Locale.GER
  *  └─────────────────────────────────────────────┴────────────────────────────────────┘
  */
 @Composable
-fun CommandCenterScreen(onOpenSettings: () -> Unit, onOpenLegal: () -> Unit, onOpenStore: (String?) -> Unit, onOpenHousehold: () -> Unit, onOpenRadio: () -> Unit) {
+fun CommandCenterScreen(onOpenSettings: () -> Unit, onOpenLegal: () -> Unit, onOpenStore: (String?) -> Unit, onOpenHousehold: () -> Unit, onOpenRadio: () -> Unit, onOpenFastDrop: () -> Unit) {
     val c = LocalAppContainer.current
     val vm: AssistantViewModel = viewModel(factory = AssistantViewModel.factory(c))
     val online by c.connectivity.isOnline.collectAsStateWithLifecycle()
     val tilesOn by remember { c.settings.settings.map { it.dashboardTiles } }.collectAsStateWithLifecycle(initialValue = false)
     val config = LocalConfiguration.current
+    val mode by remember { c.settings.settings.map { it.deviceMode } }.collectAsStateWithLifecycle(initialValue = null)
+    if (mode == com.aether.home.core.ai.DeviceMode.STATIONARY) {
+        StationaryDashboard(
+            vm = vm,
+            header = { StatusStrip(onOpenSettings, onOpenLegal, { onOpenStore(null) }, compact = true, showClock = false) },
+            onOpenStore = onOpenStore, onOpenHousehold = onOpenHousehold,
+            onOpenRadio = onOpenRadio, onOpenFastDrop = onOpenFastDrop,
+            extraShortcuts = if (tilesOn) ({ QuickTilesRow(c, vm, scrollable = true) }) else null,
+        )
+        return
+    }
 
     // Hochformat (Handy im Mobil-Modus): einspaltig – Kacheln als Wischleiste oben, Chat darunter, Schnellbuttons unten.
     if (config.screenWidthDp < config.screenHeightDp) {
@@ -182,7 +193,7 @@ fun CommandCenterScreen(onOpenSettings: () -> Unit, onOpenLegal: () -> Unit, onO
 }
 
 @Composable
-private fun StatusStrip(onOpenSettings: () -> Unit, onOpenLegal: () -> Unit, onOpenStore: () -> Unit, compact: Boolean = false) {
+private fun StatusStrip(onOpenSettings: () -> Unit, onOpenLegal: () -> Unit, onOpenStore: () -> Unit, compact: Boolean = false, showClock: Boolean = true) {
     val c = LocalAppContainer.current
     val profile = LocalPowerProfile.current
     val online by c.connectivity.isOnline.collectAsStateWithLifecycle()
@@ -197,7 +208,7 @@ private fun StatusStrip(onOpenSettings: () -> Unit, onOpenLegal: () -> Unit, onO
     if (dropOpen) {
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { dropOpen = false },
-            title = { Text("Intercom & Quick-Drop") },
+            title = { Text("Intercom & Aether Fast Drop") },
             text = {
                 Column(
                     Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()),
@@ -224,7 +235,7 @@ private fun StatusStrip(onOpenSettings: () -> Unit, onOpenLegal: () -> Unit, onO
                 MenuItem("Einstellungen", Icons.Rounded.Settings) { menuOpen = false; onOpenSettings() }
                 MenuItem("Konnektoren-Store", Icons.Rounded.Extension) { menuOpen = false; onOpenStore() }
                 MenuItem("Betriebsmodus: stationär / mobil", Icons.Rounded.Devices) { menuOpen = false; c.deviceMode.chooserRequested.value = true }
-                MenuItem("Intercom & Quick-Drop", Icons.Rounded.Share) { menuOpen = false; dropOpen = true }
+                MenuItem("Intercom & Aether Fast Drop", Icons.Rounded.Share) { menuOpen = false; dropOpen = true }
                 MenuItem(if (privacy) "Privatsphäre beenden" else "Privatsphäre an (Mikro & Kamera aus)", Icons.Rounded.MicOff) { menuOpen = false; vm.setPrivacy(!privacy) }
                 HorizontalDivider(color = AetherColors.Outline)
                 MenuItem("Bildschirmschoner starten", Icons.Rounded.Wallpaper) { menuOpen = false; c.idle.showScreensaverNow() }
@@ -240,8 +251,10 @@ private fun StatusStrip(onOpenSettings: () -> Unit, onOpenLegal: () -> Unit, onO
         Spacer(Modifier.width(Spacing.l))
         Column {
             Text("AETHER", style = MaterialTheme.typography.titleMedium, letterSpacing = 6.sp, color = AetherColors.Accent)
-            val now by rememberNow(showSeconds = false)
-            Text(now.format(DAY), style = MaterialTheme.typography.labelMedium, color = AetherColors.TextDim)
+            if (showClock) {
+                val now by rememberNow(showSeconds = false)
+                Text(now.format(DAY), style = MaterialTheme.typography.labelMedium, color = AetherColors.TextDim)
+            }
         }
         Spacer(Modifier.weight(1f))
 
@@ -276,7 +289,7 @@ private fun StatusStrip(onOpenSettings: () -> Unit, onOpenLegal: () -> Unit, onO
             )
         }
         Spacer(Modifier.width(if (compact) Spacing.m else Spacing.l))
-        Clock(compact)
+        if (showClock) Clock(compact)
     }
 }
 

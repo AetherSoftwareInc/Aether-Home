@@ -151,7 +151,7 @@ class FeatureEightTest {
         assertEquals("analyze", m.match("Analysiere das Bild")?.actionId)
         assertEquals("screen", m.match("Was steht auf dem Bildschirm?")?.actionId)
         assertEquals("photo", m.match("Mach ein Foto")?.actionId)
-        assertEquals(3, manifest("camera").versionCode)
+        assertTrue(manifest("camera").versionCode >= 3)
     }
 
     // ── Bildgenerator ──

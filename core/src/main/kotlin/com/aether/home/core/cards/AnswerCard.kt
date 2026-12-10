@@ -2,7 +2,7 @@ package com.aether.home.core.cards
 
 /*
  * Echo-Show-artige Antwort-Karten: Zusätzlich zur Sprachausgabe erscheint bei passenden
- * Anfragen (Wetter, Timer, Liste, Systemstatus, ÖPNV, Briefing, Quick-Drop) eine große Karte.
+ * Anfragen (Wetter, Timer, Liste, Systemstatus, ÖPNV, Briefing, Aether Fast Drop) eine große Karte.
  */
 enum class CardKind(val icon: String) {
     WEATHER("partly_cloudy_day"),

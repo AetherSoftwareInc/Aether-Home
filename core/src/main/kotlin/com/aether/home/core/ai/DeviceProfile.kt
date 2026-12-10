@@ -31,6 +31,10 @@ enum class MicSource(val label: String, val description: String) {
         "Bluetooth-Headset erlauben (Kopfhörer-Modus)",
         "Bei verbundenen Kopfhörern mit Mikrofon wird deren Mikrofon genutzt (Freisprechmodus während des Zuhörens).",
     ),
+    USB(
+        "USB-Mikrofon",
+        "Nutzt ein angeschlossenes USB-Mikro für das Aktivierungswort und unter Android 13 oder neuer für Sprachbefehle. Ohne USB-Mikro nutzt Aether das Handy-Mikro.",
+    ),
 }
 
 /** Modellstufen der lokalen KI. */

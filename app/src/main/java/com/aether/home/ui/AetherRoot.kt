@@ -8,6 +8,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.dp
@@ -33,6 +34,10 @@ import com.aether.home.ui.components.LocalAppContainer
 import com.aether.home.ui.components.LocalPowerProfile
 import com.aether.home.ui.components.motion
 import com.aether.home.ui.home.CommandCenterScreen
+import com.aether.home.ui.home.MobileDestination
+import com.aether.home.ui.home.MobileDevicesScreen
+import com.aether.home.ui.home.MobileFastDropScreen
+import com.aether.home.ui.home.MobileNavigation
 import com.aether.home.ui.onboarding.LegalTexts
 import com.aether.home.ui.onboarding.OnboardingScreen
 import com.aether.home.ui.screensaver.ScreensaverScreen
@@ -49,8 +54,8 @@ import com.aether.home.ui.theme.AetherColors
 import com.aether.home.ui.theme.AetherTheme
 import kotlinx.coroutines.launch
 
-private enum class Screen { HOME, SETTINGS, STORE, HOUSEHOLD, RADIO }
-private enum class Route { LEGAL, HOME, SETTINGS, STORE, HOUSEHOLD, RADIO }
+private enum class Screen { HOME, ASSISTANT, DROP, SETTINGS, STORE, HOUSEHOLD, RADIO }
+private enum class Route { LEGAL, HOME, ASSISTANT, DROP, SETTINGS, STORE, HOUSEHOLD, RADIO }
 
 /**
  * Wurzel der UI. Bewusst ohne Navigation-Library: drei Routen + Overlay reichen,
@@ -123,46 +128,76 @@ fun AetherRoot(container: AppContainer) {
                         val scope = rememberCoroutineScope()
                         val needsConsent = s.acceptedLegalVersion < LegalTexts.VERSION
 
+                        val mobile = s.deviceMode == com.aether.home.core.ai.DeviceMode.MOBILE
                         val route = when {
                             needsConsent || legalOpen -> Route.LEGAL
+                            screen == Screen.ASSISTANT -> Route.ASSISTANT
+                            screen == Screen.DROP -> Route.DROP
                             screen == Screen.SETTINGS -> Route.SETTINGS
                             screen == Screen.STORE -> Route.STORE
                             screen == Screen.HOUSEHOLD -> Route.HOUSEHOLD
                             screen == Screen.RADIO -> Route.RADIO
                             else -> Route.HOME
                         }
-                        AnimatedContent(
-                            targetState = route,
-                            transitionSpec = { fadeIn(profile.motion(350)) togetherWith fadeOut(profile.motion(250)) },
-                            label = "route",
-                        ) { r ->
-                            when (r) {
-                                Route.LEGAL -> OnboardingScreen(
-                                    isRevisit = !needsConsent,
-                                    onAccept = {
-                                        scope.launch { container.settings.setLegalAccepted(LegalTexts.VERSION) }
-                                        legalOpen = false
-                                    },
-                                    onClose = { legalOpen = false },
-                                )
-                                Route.HOME -> CommandCenterScreen(
-                                    onOpenSettings = { screen = Screen.SETTINGS },
-                                    onOpenLegal = { legalOpen = true },
-                                    onOpenStore = { id -> storeTarget = id; screen = Screen.STORE },
-                                    onOpenHousehold = { screen = Screen.HOUSEHOLD },
-                                    onOpenRadio = { screen = Screen.RADIO },
-                                )
-                                Route.HOUSEHOLD -> HouseholdScreen(onBack = { screen = Screen.HOME })
-                                Route.RADIO -> RadioScreen(onBack = { screen = Screen.HOME })
-                                Route.SETTINGS -> SettingsScreen(
-                                    onBack = { screen = Screen.HOME },
-                                    onOpenLegal = { legalOpen = true },
-                                    onOpenStore = { storeTarget = null; screen = Screen.STORE },
-                                )
-                                Route.STORE -> StoreScreen(
-                                    initialConnectorId = storeTarget,
-                                    onBack = { screen = Screen.HOME },
-                                )
+                        Column(Modifier.fillMaxSize()) {
+                            AnimatedContent(
+                                targetState = route,
+                                modifier = Modifier.weight(1f),
+                                transitionSpec = { fadeIn(profile.motion(350)) togetherWith fadeOut(profile.motion(250)) },
+                                label = "route",
+                            ) { r ->
+                                when (r) {
+                                    Route.LEGAL -> OnboardingScreen(
+                                        isRevisit = !needsConsent,
+                                        onAccept = {
+                                            scope.launch { container.settings.setLegalAccepted(LegalTexts.VERSION) }
+                                            legalOpen = false
+                                        },
+                                        onClose = { legalOpen = false },
+                                    )
+                                    Route.DROP -> {
+                                        androidx.activity.compose.BackHandler { screen = Screen.HOME }
+                                        MobileFastDropScreen(
+                                            onOpenDevices = { screen = if (mobile) Screen.HOME else Screen.SETTINGS },
+                                            onBack = if (mobile) null else ({ screen = Screen.HOME }),
+                                        )
+                                    }
+                                    Route.HOME, Route.ASSISTANT -> if (r == Route.HOME && mobile) MobileDevicesScreen() else CommandCenterScreen(
+                                        onOpenSettings = { screen = Screen.SETTINGS },
+                                        onOpenLegal = { legalOpen = true },
+                                        onOpenStore = { id -> storeTarget = id; screen = Screen.STORE },
+                                        onOpenHousehold = { screen = Screen.HOUSEHOLD },
+                                        onOpenRadio = { screen = Screen.RADIO },
+                                        onOpenFastDrop = { screen = Screen.DROP },
+                                    )
+                                    Route.HOUSEHOLD -> HouseholdScreen(onBack = { screen = Screen.HOME })
+                                    Route.RADIO -> RadioScreen(onBack = { screen = Screen.HOME })
+                                    Route.SETTINGS -> SettingsScreen(
+                                        onBack = { screen = Screen.HOME },
+                                        onOpenLegal = { legalOpen = true },
+                                        onOpenStore = { storeTarget = null; screen = Screen.STORE },
+                                    )
+                                    Route.STORE -> StoreScreen(
+                                        initialConnectorId = storeTarget,
+                                        onBack = { screen = Screen.HOME },
+                                    )
+                                }
+                            }
+                            if (mobile && !needsConsent && !legalOpen) {
+                                val selected = when (screen) {
+                                    Screen.HOME -> MobileDestination.DEVICES
+                                    Screen.DROP -> MobileDestination.DROP
+                                    Screen.SETTINGS, Screen.STORE -> MobileDestination.SETTINGS
+                                    else -> MobileDestination.ASSISTANT
+                                }
+                                MobileNavigation(selected) { destination ->
+                                    screen = when (destination) {
+                                        MobileDestination.DEVICES -> Screen.HOME
+                                        MobileDestination.ASSISTANT -> Screen.ASSISTANT
+                                        MobileDestination.DROP -> Screen.DROP
+                                        MobileDestination.SETTINGS -> Screen.SETTINGS
+                                    }
+                                }
                             }
                         }
 

@@ -87,6 +87,8 @@ android {
         buildConfigField("String", "XAI_DEFAULT_KEY", "\"$xaiDefaultKey\"")
         buildConfigField("String", "GOOGLE_DEFAULT_KEY", "\"$googleDefaultKey\"")
         buildConfigField("boolean", "MODERATION_ENABLED", "$moderationEnabledLocal")
+        buildConfigField("boolean", "PRIVATE_SPOTIFY", "false")
+        manifestPlaceholders["privateSpotify"] = "false"
         buildConfigField(
             "String[]", "STORE_INDEX_URLS",
             "new String[]{" +
@@ -108,6 +110,9 @@ android {
 
     buildTypes {
         debug {
+            val privateSpotify = providers.gradleProperty("aether.privateSpotify").orNull == "true"
+            buildConfigField("boolean", "PRIVATE_SPOTIFY", "$privateSpotify")
+            manifestPlaceholders["privateSpotify"] = privateSpotify.toString()
             if (hasReleaseKey) signingConfig = signingConfigs.getByName("aether")
         }
         release {
@@ -387,7 +392,7 @@ dependencies {
     implementation(libs.commons.compress)
 
     // Lokale Bildersuche: TensorFlow Lite (läuft komplett auf dem Gerät, keine Telemetrie).
-    implementation(libs.tensorflow.lite)
+    implementation(libs.litert)
     // Texterkennung für den Kamera-Konnektor („Was steht da?“) – Modell in der App, offline
     implementation(libs.mlkit.text.recognition)
     // Offline-Bildanalyse (Fallback ohne Internet): gebündelte Modelle, je nur bei Bedarf geladen.

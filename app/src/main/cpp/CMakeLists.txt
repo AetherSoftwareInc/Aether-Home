@@ -35,4 +35,7 @@ target_compile_features(aether_llama PRIVATE cxx_std_17)
 target_compile_options(aether_llama PRIVATE -O3)
 target_link_libraries(aether_llama PRIVATE llama ggml android log)
 # Unbenutzte Symbole entfernen: kleinere APK
-target_link_options(aether_llama PRIVATE -Wl,--gc-sections -Wl,--exclude-libs,ALL)
+target_link_options(aether_llama PRIVATE
+    -Wl,--gc-sections -Wl,--exclude-libs,ALL
+    -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384
+)

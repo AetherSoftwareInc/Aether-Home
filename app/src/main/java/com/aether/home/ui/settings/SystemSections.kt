@@ -191,7 +191,7 @@ internal fun RoutinesSection() {
     }
 
     AetherCard(title = "Antwort-Karten") {
-        SwitchRow("Große Karten auf dem Dashboard", st.answerCards, { on -> scope.launch { c.settings.setAnswerCards(on) } }, subtitle = "Wetter, Timer, Listen, Systemstatus, ÖPNV, Quick-Drop – zusätzlich zur Sprachausgabe.")
+        SwitchRow("Große Karten auf dem Dashboard", st.answerCards, { on -> scope.launch { c.settings.setAnswerCards(on) } }, subtitle = "Wetter, Timer, Listen, Systemstatus, ÖPNV, Aether Fast Drop – zusätzlich zur Sprachausgabe.")
     }
 
     AetherCard(title = "Akku-Schutz (24/7-Netzbetrieb)") {
@@ -259,10 +259,18 @@ private fun RoutineEditor(r: Routine, onClose: () -> Unit) {
     )
 }
 
-// ───────────────────────────── Intercom & Quick-Drop ─────────────────────────────
+// ───────────────────────────── Intercom & Aether Fast Drop ─────────────────────────────
 
 @Composable
 internal fun LinkSection() {
+    val c = LocalAppContainer.current
+    val enabled by c.link.ui.collectAsStateWithLifecycle()
+    LinkPairingCard()
+    if (enabled.enabled) QuickDropPanel()
+}
+
+@Composable
+internal fun LinkPairingCard() {
     val c = LocalAppContainer.current
     val s by c.settings.settings.collectAsStateWithLifecycle(initialValue = null)
     val ui by c.link.ui.collectAsStateWithLifecycle()
@@ -297,17 +305,26 @@ internal fun LinkSection() {
                 else -> "Aus – keine Netzwerk-Dienste aktiv."
             },
         )
+        if (st.deviceMode == com.aether.home.core.ai.DeviceMode.STATIONARY && st.linkEnabled) {
+            SwitchRow(
+                "Geräteverwaltung vom Handy", st.linkManage,
+                { on -> scope.launch { c.settings.setLinkManage(on) } },
+                subtitle = "Erlaubt Geräten mit demselben Kopplungscode, Aktivierungswort, Empfindlichkeit, Mikrofon und Sprachausgabe einzustellen.",
+            )
+        }
     }
-    if (st.linkEnabled) QuickDropPanel()
 }
 
 /** Senden & Empfangen – auch aus dem Dashboard-Menü erreichbar. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-fun QuickDropPanel() {
+fun QuickDropPanel(showDevices: Boolean = true) {
     val c = LocalAppContainer.current
     val context = LocalContext.current
     val ui by c.link.ui.collectAsStateWithLifecycle()
     val inbox by c.link.inbox.collectAsStateWithLifecycle()
+    val newest = inbox.maxOfOrNull { it.receivedAt }
+    LaunchedEffect(newest) { newest?.let { c.settings.markDropsSeen(it) } }
     val scope = rememberCoroutineScope()
     var status by remember { mutableStateOf<String?>(null) }
     var text by remember { mutableStateOf("") }
@@ -323,16 +340,16 @@ fun QuickDropPanel() {
         }
     }
 
-    AetherCard(title = "Geräte im Heimnetz") {
+    if (showDevices) AetherCard(title = "Geräte im Heimnetz") {
         if (ui.searching) Text("Suche …", color = AetherColors.TextDim)
         else if (ui.peers.isEmpty()) Text("Kein anderes Aether gefunden. Ist die Kopplung dort aktiv und der Code gleich?", color = AetherColors.TextDim, style = MaterialTheme.typography.bodySmall)
         ui.peers.forEach { p -> Text("• ${p.name}" + if (p.mode == "STATIONARY") " (Dashboard)" else "", style = MaterialTheme.typography.bodyLarge) }
         TextButton(onClick = { scope.launch { c.link.discover() } }) { Text("Erneut suchen") }
     }
 
-    AetherCard(title = "Quick-Drop & Durchsage") {
+    AetherCard(title = "Aether Fast Drop & Durchsage") {
         OutlinedTextField(text, { text = it.take(LinkProtocol.MAX_TEXT) }, label = { Text("Text oder Link") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
-        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
             Button(enabled = text.isNotBlank(), onClick = { val t = text; scope.launch { status = c.link.sendText(t); text = "" } }) { Text("Senden") }
             OutlinedButton(enabled = text.isNotBlank(), onClick = { val t = text; scope.launch { status = c.link.announce(t); text = "" } }) { Text("Als Durchsage") }
             OutlinedButton(onClick = {

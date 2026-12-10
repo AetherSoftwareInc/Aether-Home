@@ -4,7 +4,7 @@ import com.aether.home.core.connectors.StoreSearch
 
 /*
  * „Schick das Bild / die Präsentation an Anna per WhatsApp“: Welche Art Datei ist gemeint?
- * Die App sucht danach die passende Datei (zuletzt per Quick-Drop empfangen, neuestes Foto)
+ * Die App sucht danach die passende Datei (zuletzt per Aether Fast Drop empfangen, neuestes Foto)
  * oder öffnet die Dateiauswahl, gefiltert auf diesen Typ.
  */
 enum class FileKind(val label: String, val mimeTypes: List<String>) {
@@ -36,7 +36,7 @@ enum class FileKind(val label: String, val mimeTypes: List<String>) {
 }
 
 enum class FileSource {
-    /** Neueste passende Datei (Foto aus der Galerie / Quick-Drop-Eingang). */
+    /** Neueste passende Datei (Foto aus der Galerie / Aether Fast Drop-Eingang). */
     LATEST,
     /** Dateiauswahl öffnen. */
     PICK,

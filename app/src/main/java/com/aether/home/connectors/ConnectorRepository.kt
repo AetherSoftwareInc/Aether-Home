@@ -146,6 +146,11 @@ class ConnectorRepository(
                 File(root, ".initialized").writeText("1")
                 installBundledLocked("aether.weather")
             }
+            for (id in listOf("aether.music", "aether.spotify")) {
+                val current = get(id) ?: continue
+                val bundled = bundledEntry(id) ?: continue
+                if (bundled.versionCode > current.manifest.versionCode) installBundledLocked(id)
+            }
             rebuild()
         }
     }
@@ -186,11 +191,17 @@ class ConnectorRepository(
                 ManifestCompatibility.supportedActions(m, capabilities).flatMap { a -> a.utterances.map { CommandMatcher.Entry(m.id, a.id, it) } }
             },
         )
-        val index = remoteIndex?.second ?: bundledIndex
+        val remote = remoteIndex?.second?.connectors.orEmpty().associateBy { it.id }
+        val bundled = bundledIndex?.connectors.orEmpty().associateBy { it.id }
+        val catalog = (bundled.keys + remote.keys).mapNotNull { id ->
+            val online = remote[id]
+            val local = bundled[id]
+            if (online != null && (local == null || online.versionCode >= local.versionCode)) online else local
+        }
         val installedById = _installed.value.associateBy { it.id }
-        val items = (index?.connectors.orEmpty()).map { StoreItem(it, installedById[it.id], remoteIndex != null) } +
+        val items = catalog.map { StoreItem(it, installedById[it.id], remote[it.id]?.versionCode == it.versionCode) } +
             // Installierte Konnektoren, die (nicht mehr) im Katalog stehen, bleiben sichtbar.
-            _installed.value.filter { c -> index?.connectors?.none { it.id == c.id } != false }.map { c -> StoreItem(c.manifest.toEntry(), c, false) }
+            _installed.value.filter { c -> catalog.none { it.id == c.id } }.map { c -> StoreItem(c.manifest.toEntry(), c, false) }
         _store.update { it.copy(items = items, online = remoteIndex != null) }
     }
 
@@ -278,7 +289,7 @@ class ConnectorRepository(
     /** Manifest holen: online (mit Prüfsumme) bevorzugt, sonst eingebaute Kopie. */
     private suspend fun fetchManifest(entry: StoreEntry): ConnectorManifest {
         val remote = remoteIndex
-        if (remote != null && remote.second.connectors.any { it.id == entry.id && it.versionCode == entry.versionCode }) {
+        if (remote != null && entry in remote.second.connectors) {
             val url = resolve(remote.first, entry.manifest)
             when (val r = http.getText(url, timeoutMs = 10_000)) {
                 is NetResult.Ok -> {
@@ -326,7 +337,7 @@ class ConnectorRepository(
         runCatching {
             val text = asset("store/" + entry.manifest)
             verify(entry, text)
-            saveLocked(ManifestParser.parseManifest(text), isUpdate = false, silent = true)
+            saveLocked(ManifestParser.parseManifest(text), isUpdate = get(id) != null, silent = true)
         }
     }
 
@@ -407,13 +418,6 @@ class ConnectorRepository(
         val updates = _store.value.items.filter { it.updateAvailable }
         var count = 0
         for (u in updates) if (install(u.entry.id) == null) count++
-        // Eingebaute Kopie neuer als installiert (nach App-Update)? Auch ohne Netz übernehmen.
-        if (remoteIndex == null) {
-            for (c in _installed.value) {
-                val b = bundledEntry(c.id) ?: continue
-                if (b.versionCode > c.manifest.versionCode && install(c.id) == null) count++
-            }
-        }
         return count
     }
 

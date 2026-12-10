@@ -2,8 +2,8 @@
   "schemaVersion": 1,
   "id": "aether.camera",
   "name": "Kamera: Was siehst du?",
-  "version": "1.2.0",
-  "versionCode": 3,
+  "version": "1.2.1",
+  "versionCode": 4,
   "category": "media",
   "icon": "photo_camera",
   "author": "Aether Home",
@@ -233,7 +233,7 @@
     }
   ],
   "changelog": [
-    "1.1.0: Cloud-Vision online (beschreiben, erklären, analysieren, vorlesen), Galerie-/Quick-Drop-/Bildschirm-Bilder, offline ML Kit mit Text, Objekten und QR-/Barcodes",
+    "1.1.0: Cloud-Vision online (beschreiben, erklären, analysieren, vorlesen), Bilder aus Galerie, Aether Fast Drop oder vom Bildschirm, offline ML Kit mit Text, Objekten und QR-/Barcodes",
     "1.0.0: Erste Version"
   ]
 }

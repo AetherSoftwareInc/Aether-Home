@@ -110,6 +110,15 @@ class MainActivity : ComponentActivity() {
 
     /** „Zurück zum Dashboard“ (z. B. bei Abwesenheit): temporäre Ansichten schließen. */
     private fun handleIntent(intent: Intent?) {
+        val callback = intent?.data
+        if (intent?.action == Intent.ACTION_VIEW && callback?.scheme == "aetherhome-spotify" && callback.host == "callback") {
+            intent.data = null
+            lifecycleScope.launch {
+                val result = container.privateSpotify.finishConnection(callback)
+                if (result != null) android.widget.Toast.makeText(this@MainActivity, result, android.widget.Toast.LENGTH_LONG).show()
+            }
+            return
+        }
         if (intent?.getBooleanExtra(EXTRA_RETURN_HOME, false) == true) {
             intent.removeExtra(EXTRA_RETURN_HOME)
             container.bridge.emit(UiEvent.GO_HOME)

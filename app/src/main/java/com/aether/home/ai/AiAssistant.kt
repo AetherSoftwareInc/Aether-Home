@@ -48,6 +48,16 @@ class AiAssistant(
         return cloud.decide(localAvailable = local).route != com.aether.home.core.cloud.AiRoute.NONE
     }
 
+    suspend fun unavailableReason(): String? {
+        val s = settings.current()
+        val decision = cloud.decide(localAvailable = active() != null, s = s)
+        if (decision.route != com.aether.home.core.cloud.AiRoute.NONE) return null
+        return when (decision.reason) {
+            com.aether.home.core.cloud.RouteReason.NO_KEY -> null
+            else -> "Cloud-KI (${s.cloudProvider.label}) nicht verfügbar: ${decision.reason.text}."
+        }
+    }
+
     /** Aktives, installiertes Modell – oder null (dann antwortet Aether ohne KI). */
     suspend fun active(): Pair<LocalModel, File>? {
         val id = settings.current().aiModelId

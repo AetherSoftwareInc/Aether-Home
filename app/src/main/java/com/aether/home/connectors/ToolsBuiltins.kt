@@ -48,6 +48,8 @@ class ToolsBuiltins(
     private val cloud: CloudLlm,
     private val radio: RadioRepository,
     private val connectivity: ConnectivityMonitor,
+    private val privateSpotify: PrivateSpotify,
+    private val guestMode: () -> Boolean,
 ) {
     companion object {
         val SUPPORTED = setOf("remote.wake", "remote.webhook", "remote.ssh", "spotify.playlist", "spotify.play", "media.play_search", "radio.stream", "translate.text")
@@ -227,7 +229,9 @@ class ToolsBuiltins(
 
     /** Was Spotify gerade spielt, zum Ansagen: Playlist-/Mix-Name, sonst „Titel“ von Künstler. */
     private fun spotifyLabel(c: android.media.session.MediaController): String? {
-        c.queueTitle?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+        c.queueTitle?.toString()?.trim()?.takeIf {
+            it.isNotEmpty() && !it.equals("Warteschlange", ignoreCase = true) && !it.equals("Queue", ignoreCase = true)
+        }?.let { return it }
         val m = c.metadata ?: return null
         val title = m.getString(android.media.MediaMetadata.METADATA_KEY_TITLE)?.trim().orEmpty()
         if (title.isEmpty()) return null
@@ -243,6 +247,9 @@ class ToolsBuiltins(
     private suspend fun spotifyPlay(query: String, playlist: Boolean): ActionResult {
         if (!installed(Spotify.PACKAGE)) return ActionResult.Failed("Spotify ist nicht installiert.")
         val q = query.trim().trimEnd('.', '!', '?')
+        if (q.isNotEmpty() && !guestMode() && privateSpotify.enabled) {
+            return privateSpotify.play(q, playlist)
+        }
         val extras = android.os.Bundle().apply {
             if (q.isNotEmpty()) {
                 putString(android.app.SearchManager.QUERY, q)
@@ -269,20 +276,35 @@ class ToolsBuiltins(
                 return ActionResult.Failed("Spotify ließ sich nicht starten.")
             }
         }
-        if (q.isNotEmpty()) {
-            return ActionResult.Done(if (playlist) "Okay, ich spiele die Playlist „$q“ auf Spotify." else "Okay, ich spiele $q auf Spotify.")
-        }
-        // Nur „Spotify“: kurz warten, bis Spotify spielt, und ansagen, was weiterläuft.
-        val label = withTimeoutOrNull(5_000) {
-            var found: String? = null
-            while (found == null) {
-                spotifySession()?.takeIf { it.playbackState?.state == android.media.session.PlaybackState.STATE_PLAYING }
-                    ?.let { found = spotifyLabel(it) }
-                if (found == null) kotlinx.coroutines.delay(400)
+        val playing = withTimeoutOrNull(5_000) {
+            var match: android.media.session.MediaController? = null
+            while (match == null) {
+                val current = spotifySession()
+                if (current?.playbackState?.state == android.media.session.PlaybackState.STATE_PLAYING &&
+                    (q.isEmpty() || spotifyMatches(current, q, playlist))) {
+                    match = current
+                } else {
+                    kotlinx.coroutines.delay(400)
+                }
             }
-            found
-        }
+            match
+        } ?: return ActionResult.Failed(
+            if (q.isEmpty()) "Spotify hat das Fortsetzen nicht bestätigt."
+            else "Spotify hat die Wiedergabe für „$q“ nicht bestätigt."
+        )
+        val label = spotifyLabel(playing)
         return ActionResult.Done(label?.let { "Okay, $it auf Spotify." } ?: "Okay, Spotify läuft.")
+    }
+
+    private fun spotifyMatches(controller: android.media.session.MediaController, query: String, playlist: Boolean): Boolean {
+        val fields = mutableListOf(controller.queueTitle?.toString())
+        if (!playlist) {
+            val metadata = controller.metadata
+            fields += metadata?.getString(android.media.MediaMetadata.METADATA_KEY_TITLE)
+            fields += metadata?.getString(android.media.MediaMetadata.METADATA_KEY_ARTIST)
+            fields += metadata?.getString(android.media.MediaMetadata.METADATA_KEY_ALBUM)
+        }
+        return fields.filterNotNull().any { it.contains(query, ignoreCase = true) }
     }
 
     private suspend fun stream(call: ActionCall): ActionResult {

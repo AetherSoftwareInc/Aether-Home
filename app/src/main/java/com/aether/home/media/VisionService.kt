@@ -135,7 +135,7 @@ class VisionService(
 
     // ───────────── Bilder laden & vorbereiten ─────────────
 
-    /** Bild aus einer content://-URI (Share-Sheet, Quick-Drop) speichersparend laden. */
+    /** Bild aus einer content://-URI (Share-Sheet, Aether Fast Drop) speichersparend laden. */
     suspend fun load(uri: Uri): Bitmap? = withContext(Dispatchers.IO) {
         runCatching {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }

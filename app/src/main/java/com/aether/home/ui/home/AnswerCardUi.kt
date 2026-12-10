@@ -167,7 +167,7 @@ fun PrivacyIndicator(onDisable: () -> Unit) {
     }
 }
 
-/** Kompakte Zeile für Karten in Listen (Quick-Drop-Posteingang). */
+/** Kompakte Zeile für Karten in Listen (Aether Fast Drop-Posteingang). */
 @Composable
 fun CardLine(text: String, modifier: Modifier = Modifier) {
     Text(text, modifier.fillMaxWidth(), style = MaterialTheme.typography.bodyLarge, color = AetherColors.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)

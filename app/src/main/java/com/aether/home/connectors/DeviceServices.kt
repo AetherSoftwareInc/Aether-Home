@@ -125,14 +125,20 @@ class MediaControl(context: Context) {
         return true
     }
 
-    fun volume(direction: String) {
+    fun volume(direction: String): Boolean {
         val dir = when (direction) {
             "up" -> AudioManager.ADJUST_RAISE
             "down" -> AudioManager.ADJUST_LOWER
             "mute" -> AudioManager.ADJUST_TOGGLE_MUTE
             else -> AudioManager.ADJUST_SAME
         }
-        audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, dir, AudioManager.FLAG_SHOW_UI)
+        if (audio.isVolumeFixed) return false
+        return try {
+            audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, dir, AudioManager.FLAG_SHOW_UI)
+            true
+        } catch (_: SecurityException) {
+            false
+        }
     }
 
     fun isMusicActive(): Boolean = audio.isMusicActive

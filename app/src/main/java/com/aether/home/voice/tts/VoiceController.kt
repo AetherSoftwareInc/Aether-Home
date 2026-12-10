@@ -1,12 +1,17 @@
 package com.aether.home.voice.tts
 
 import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import com.aether.home.core.tts.SpeechTextPreprocessor
 import com.aether.home.data.SYSTEM_VOICE_ID
 import com.aether.home.data.SYSTEM_VOICE_PREFIX
 import com.aether.home.data.SettingsRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -49,8 +54,19 @@ class VoiceController(
     private val engineMutex = Mutex()
     @Volatile private var rate = 1.0f
     @Volatile private var desiredId = SYSTEM_VOICE_ID
-    @Volatile private var job: Job? = null
-    private val queued = java.util.concurrent.CopyOnWriteArrayList<Job>()
+    private val queueLock = Any()
+    private var job: Job? = null
+    private val queued = mutableListOf<Job>()
+    private val audioManager = context.getSystemService(AudioManager::class.java)
+    private var hasSpeechFocus = false
+    private val speechFocus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+        .setAudioAttributes(
+            AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                .build(),
+        )
+        .build()
 
     private val _speaking = MutableStateFlow(false)
     val speaking: StateFlow<Boolean> = _speaking.asStateFlow()
@@ -122,7 +138,7 @@ class VoiceController(
         _status.value = VoiceStatus(requested, SYSTEM_VOICE_ID, "System-Stimme (Ersatz)", problem = reason)
     }
 
-    fun say(text: String) {
+    fun say(text: String) = synchronized(queueLock) {
         stop()
         enqueue(text)
     }
@@ -131,7 +147,7 @@ class VoiceController(
      * Hängt [text] an die Warteschlange an (z. B. Satz für Satz, während die KI noch schreibt).
      * [speaking] bleibt true, bis die ganze Warteschlange gesprochen ist.
      */
-    fun enqueue(text: String) {
+    fun enqueue(text: String) = synchronized(queueLock) {
         if (text.isBlank()) return
         val previous = job
         _speaking.value = true
@@ -141,13 +157,20 @@ class VoiceController(
                 previous?.join()
                 speakNow(text)
             } finally {
-                if (job === self) _speaking.value = false
+                synchronized(queueLock) {
+                    if (job === self) {
+                        job = null
+                        releaseSpeechFocus()
+                        _speaking.value = false
+                    }
+                }
             }
         }
         job = self
         queued += self
         queued.removeAll { it.isCompleted }
         self.start()
+        Unit
     }
 
     private suspend fun speakNow(text: String) {
@@ -162,17 +185,36 @@ class VoiceController(
                 if (!system.prepare()) return@withLock
             }
             val prepared = SpeechTextPreprocessor.prepare(text)
-            for (chunk in SpeechTextPreprocessor.chunks(prepared)) e.speak(chunk, rate)
+            val chunks = SpeechTextPreprocessor.chunks(prepared)
+            if (chunks.isEmpty()) return@withLock
+            val coroutine = currentCoroutineContext()
+            synchronized(queueLock) {
+                coroutine.ensureActive()
+                if (!hasSpeechFocus) {
+                    hasSpeechFocus = audioManager.requestAudioFocus(speechFocus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+                }
+            }
+            for (chunk in chunks) {
+                coroutine.ensureActive()
+                e.speak(chunk, rate)
+            }
         }
     }
 
-    fun stop() {
+    fun stop() = synchronized(queueLock) {
         queued.forEach { it.cancel() }
         queued.clear()
         job?.cancel()
         job = null
         engine.stop()
+        releaseSpeechFocus()
         _speaking.value = false
+    }
+
+    private fun releaseSpeechFocus() {
+        if (!hasSpeechFocus) return
+        hasSpeechFocus = false
+        audioManager.abandonAudioFocusRequest(speechFocus)
     }
 
     /** Gibt das neuronale Modell frei (z. B. im Energiesparmodus); wird beim nächsten Sprechen neu geladen. */

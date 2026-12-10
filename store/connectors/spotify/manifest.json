@@ -2,8 +2,8 @@
   "schemaVersion": 1,
   "id": "aether.spotify",
   "name": "Spotify & Webradio",
-  "version": "1.1.0",
-  "versionCode": 2,
+  "version": "1.1.1",
+  "versionCode": 3,
   "category": "media",
   "icon": "queue_music",
   "author": "Aether Home",
@@ -184,6 +184,7 @@
     }
   ],
   "changelog": [
+    "1.1.1: Titelsuche mit „das Lied“, „den Song“ oder „das Album“.",
     "1.1.0: „Spiele …“ und „Spiele die Playlist …“ auf Spotify, „Spotify“ setzt das zuletzt Gehörte fort und sagt an, was läuft",
     "1.0.0: Erste Version – Playlist, Wiedergabe-Steuerung, eigener Webradio-Stream"
   ],

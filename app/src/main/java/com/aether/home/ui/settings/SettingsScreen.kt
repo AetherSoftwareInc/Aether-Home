@@ -97,7 +97,7 @@ private enum class SettingsSection(val label: String, val subtitle: String, val 
     AI("KI", "Cloud-KI Cloud, lokale KI, Live-Gespräch, Kontext", Icons.Rounded.Psychology),
     DASHBOARD("Dashboard-Modus", "Dauer-Hören, Autostart, Startbildschirm, Werkzeuge", Icons.Rounded.Dashboard),
     ROUTINES("Routinen & Briefing", "Gute Nacht, Morgen-Update, Akku-Schutz", Icons.Rounded.Bolt),
-    LINK("Intercom & Quick-Drop", "Zweites Gerät im WLAN koppeln", Icons.Rounded.Wifi),
+    LINK("Intercom & Aether Fast Drop", "Zweites Gerät im WLAN koppeln", Icons.Rounded.Wifi),
     SYSTEM("Systemverwaltung", "Privatsphäre, Device Admin, Freigaben", Icons.Rounded.AdminPanelSettings),
     CONNECTORS("Konnektoren", "Store, Updates, Quellen", Icons.Rounded.Extension),
     ENERGY("Energie", "Leistung, Ausgewogen, Akku sparen", Icons.Rounded.BatteryChargingFull),
@@ -111,66 +111,82 @@ private enum class SettingsSection(val label: String, val subtitle: String, val 
 /** Einstellungen im Querformat: Navigation links, Inhalt rechts. */
 @Composable
 fun SettingsScreen(onBack: () -> Unit, onOpenLegal: () -> Unit, onOpenStore: () -> Unit) {
-    BackHandler(onBack = onBack)
     var section by rememberSaveable { mutableStateOf(SettingsSection.CONTROL) }
-
-    Row(Modifier.fillMaxSize().padding(Spacing.l)) {
-        Column(Modifier.width(272.dp).fillMaxHeight().verticalScroll(rememberScrollState())) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Zurück", tint = Color.White)
+    var compactDetail by rememberSaveable { mutableStateOf(false) }
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+        val compact = maxWidth < 680.dp
+        val back = { if (compact && compactDetail) compactDetail = false else onBack() }
+        BackHandler(onBack = back)
+        val menu: @Composable (Modifier) -> Unit = { modifier ->
+            Column(modifier.verticalScroll(rememberScrollState())) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Zurück", tint = Color.White)
+                    }
+                    Text("Einstellungen", style = MaterialTheme.typography.headlineSmall)
                 }
-                Text("Einstellungen", style = MaterialTheme.typography.headlineSmall)
-            }
-            Spacer(Modifier.size(Spacing.m))
-            SettingsSection.entries.forEach { s ->
-                val selected = s == section
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 2.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(if (selected) AetherColors.SurfaceHigh else Color.Transparent)
-                        .clickable { section = s }
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    com.aether.home.ui.components.IconBadge(s.icon, size = 34.dp, tint = if (selected) AetherColors.Accent else AetherColors.TextDim)
-                    Spacer(Modifier.width(Spacing.m))
-                    Column {
-                        Text(s.label, style = MaterialTheme.typography.titleSmall, color = if (selected) AetherColors.Text else AetherColors.TextDim)
-                        Text(s.subtitle, style = MaterialTheme.typography.labelSmall, color = AetherColors.TextFaint, maxLines = 1)
+                Spacer(Modifier.size(Spacing.m))
+                SettingsSection.entries.forEach { item ->
+                    val selected = !compact && item == section
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 2.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(if (selected) AetherColors.SurfaceHigh else Color.Transparent)
+                            .clickable { section = item; compactDetail = true }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        com.aether.home.ui.components.IconBadge(item.icon, size = 34.dp, tint = if (selected) AetherColors.Accent else AetherColors.TextDim)
+                        Spacer(Modifier.width(Spacing.m))
+                        Column {
+                            Text(item.label, style = MaterialTheme.typography.titleSmall, color = AetherColors.Text)
+                            Text(item.subtitle, style = MaterialTheme.typography.labelSmall, color = AetherColors.TextDim)
+                        }
                     }
                 }
             }
         }
-        Spacer(Modifier.width(Spacing.l))
-        Surface(Modifier.weight(1f).fillMaxHeight(), shape = RoundedCornerShape(24.dp), color = AetherColors.Background) {
-            key(section) {
-                Column(
-                    Modifier.verticalScroll(rememberScrollState()).padding(horizontal = Spacing.xl, vertical = Spacing.l),
-                    verticalArrangement = Arrangement.spacedBy(Spacing.m),
-                ) {
-                    Text(section.label, style = MaterialTheme.typography.headlineMedium)
-                    Text(section.subtitle, style = MaterialTheme.typography.bodyMedium, color = AetherColors.TextDim)
-                    when (section) {
-                        SettingsSection.CONTROL -> ControlSection()
-                        SettingsSection.CONNECTORS -> ConnectorSection(onOpenStore)
-                        SettingsSection.UPDATES -> AppUpdateSection()
-                        SettingsSection.ENERGY -> EnergySection()
-                        SettingsSection.ASSISTANT -> AssistantSettingsSection()
-                        SettingsSection.DASHBOARD -> { DashboardSection(); ToolsSection() }
-                        SettingsSection.ROUTINES -> RoutinesSection()
-                        SettingsSection.LINK -> LinkSection()
-                        SettingsSection.SYSTEM -> SystemSection()
-                        SettingsSection.AI -> { CloudAiSection(); AiSection() }
-                        SettingsSection.VOICE -> VoiceSection()
-                        SettingsSection.SCREENSAVER -> ScreensaverSection()
-                        SettingsSection.CONTENT -> ContentSection()
-                        SettingsSection.PERMISSIONS -> PermissionsSection()
-                        SettingsSection.ABOUT -> AboutSection(onOpenLegal)
+        val content: @Composable (Modifier) -> Unit = { modifier ->
+            Surface(modifier, shape = RoundedCornerShape(24.dp), color = AetherColors.Background) {
+                key(section) {
+                    Column(
+                        Modifier.verticalScroll(rememberScrollState()).padding(horizontal = if (compact) Spacing.l else Spacing.xl, vertical = Spacing.l),
+                        verticalArrangement = Arrangement.spacedBy(Spacing.m),
+                    ) {
+                        if (compact) IconButton(onClick = back) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Zurück zu Einstellungen")
+                        }
+                        Text(section.label, style = MaterialTheme.typography.headlineMedium)
+                        Text(section.subtitle, style = MaterialTheme.typography.bodyMedium, color = AetherColors.TextDim)
+                        when (section) {
+                            SettingsSection.CONTROL -> ControlSection()
+                            SettingsSection.CONNECTORS -> ConnectorSection(onOpenStore)
+                            SettingsSection.UPDATES -> AppUpdateSection()
+                            SettingsSection.ENERGY -> EnergySection()
+                            SettingsSection.ASSISTANT -> AssistantSettingsSection()
+                            SettingsSection.DASHBOARD -> { DashboardSection(); ToolsSection() }
+                            SettingsSection.ROUTINES -> RoutinesSection()
+                            SettingsSection.LINK -> LinkSection()
+                            SettingsSection.SYSTEM -> SystemSection()
+                            SettingsSection.AI -> { CloudAiSection(); AiSection() }
+                            SettingsSection.VOICE -> VoiceSection()
+                            SettingsSection.SCREENSAVER -> ScreensaverSection()
+                            SettingsSection.CONTENT -> ContentSection()
+                            SettingsSection.PERMISSIONS -> PermissionsSection()
+                            SettingsSection.ABOUT -> AboutSection(onOpenLegal)
+                        }
                     }
                 }
+            }
+        }
+        if (compact) {
+            if (compactDetail) content(Modifier.fillMaxSize())
+            else menu(Modifier.fillMaxSize().padding(Spacing.l))
+        } else {
+            Row(Modifier.fillMaxSize().padding(Spacing.l)) {
+                menu(Modifier.width(272.dp).fillMaxHeight())
+                Spacer(Modifier.width(Spacing.l))
+                content(Modifier.weight(1f).fillMaxHeight())
             }
         }
     }

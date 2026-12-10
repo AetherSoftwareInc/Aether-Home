@@ -42,7 +42,7 @@ class Builtins(
     private val camera: com.aether.home.media.CameraSnapshot,
     private val deviceMode: () -> com.aether.home.core.ai.DeviceMode?,
 ) {
-    /** Fähigkeiten seit 0.7 (Dateiversand, System, Listen, Monitor, ÖPNV, Quick-Drop) – vom AppContainer gesetzt. */
+    /** Fähigkeiten seit 0.7 (Dateiversand, System, Listen, Monitor, ÖPNV, Aether Fast Drop) – vom AppContainer gesetzt. */
     @Volatile var extra: ExtraBuiltins? = null
 
     /** Seit 0.8: Bildanalyse (Cloud-Vision / ML Kit) und Bildgenerator – vom AppContainer gesetzt. */
@@ -80,7 +80,11 @@ class Builtins(
         "media.key" -> if (media.key(call.arg("key"))) ActionResult.Done(
             when (call.arg("key")) { "next" -> "Nächster Titel."; "previous" -> "Vorheriger Titel."; else -> if (media.isMusicActive()) "Pausiert." else "Wiedergabe läuft." },
         ) else ActionResult.Failed("Unbekannte Medientaste.")
-        "media.volume" -> { media.volume(call.arg("direction")); ActionResult.Done(if (call.arg("direction") == "down") "Leiser." else "Lauter.") }
+        "media.volume" -> {
+            val direction = call.arg("direction")
+            if (media.volume(direction)) ActionResult.Done(if (direction == "down") "Leiser." else "Lauter.")
+            else ActionResult.Failed("Die Medienlautstärke lässt sich gerade nicht ändern.")
+        }
         "images.search" -> imageSearch(call)
         "images.index" -> imageIndex(call)
         "apps.launch" -> appLaunch(call)
@@ -298,7 +302,7 @@ class Builtins(
                 snap(call) ?: return ActionResult.Failed("Die Kamera ist gerade nicht verfügbar.")
             }
             VisionSource.LATEST -> latestImage?.invoke()
-                ?: return ActionResult.Failed("Ich habe gerade kein Bild. Teile eines mit Aether, schick es per Quick-Drop oder frag „Was siehst du?“.")
+                ?: return ActionResult.Failed("Ich habe gerade kein Bild. Teile eines mit Aether, schick es per Aether Fast Drop oder frag „Was siehst du?“.")
             VisionSource.SCREEN -> com.aether.home.system.AetherAccessibilityService.screenshot()
                 ?: return ActionResult.Failed("Für den Bildschirm brauche ich die Bedienungshilfe „Aether – Senden & Sperren“ (Einstellungen → Systemverwaltung, ab Android 11).")
         }

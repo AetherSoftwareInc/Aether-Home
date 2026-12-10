@@ -128,8 +128,10 @@ data class AppSettings(
     val batteryPlugOff: String = "",
     /** Befehl bei Untergrenze, z. B. „Steckdose Ladegerät an“. */
     val batteryPlugOn: String = "",
-    /** Lokale Kopplung (Intercom & Quick-Drop) im Heimnetz. */
+    /** Lokale Kopplung (Intercom & Aether Fast Drop) im Heimnetz. */
     val linkEnabled: Boolean = false,
+    val linkManage: Boolean = false,
+    val lastSeenDropAt: Long = 0L,
     /** Gemeinsamer Kopplungscode beider Geräte. */
     val linkCode: String = "",
     /** Gerätename im Heimnetz (leer = Modellname). */
@@ -237,6 +239,8 @@ class SettingsRepository(private val context: Context) {
         val BAT_PLUG_OFF = stringPreferencesKey("battery_plug_off")
         val BAT_PLUG_ON = stringPreferencesKey("battery_plug_on")
         val LINK = booleanPreferencesKey("link_enabled")
+        val LINK_MANAGE = booleanPreferencesKey("link_manage")
+        val LAST_SEEN_DROP = longPreferencesKey("last_seen_drop")
         val LINK_CODE = stringPreferencesKey("link_code")
         val LINK_NAME = stringPreferencesKey("link_name")
         val SYS_WIZARD = booleanPreferencesKey("system_wizard_done")
@@ -314,6 +318,8 @@ class SettingsRepository(private val context: Context) {
                 batteryPlugOff = p[Keys.BAT_PLUG_OFF] ?: d.batteryPlugOff,
                 batteryPlugOn = p[Keys.BAT_PLUG_ON] ?: d.batteryPlugOn,
                 linkEnabled = p[Keys.LINK] ?: d.linkEnabled,
+                linkManage = p[Keys.LINK_MANAGE] ?: d.linkManage,
+                lastSeenDropAt = p[Keys.LAST_SEEN_DROP] ?: d.lastSeenDropAt,
                 linkCode = p[Keys.LINK_CODE] ?: d.linkCode,
                 linkName = p[Keys.LINK_NAME] ?: d.linkName,
                 systemWizardDone = p[Keys.SYS_WIZARD] ?: d.systemWizardDone,
@@ -400,7 +406,35 @@ class SettingsRepository(private val context: Context) {
         it[Keys.BAT_PLUG_OFF] = off.trim().take(120)
         it[Keys.BAT_PLUG_ON] = on.trim().take(120)
     }
-    suspend fun setLinkEnabled(on: Boolean) = edit { it[Keys.LINK] = on }
+    suspend fun setLinkEnabled(on: Boolean) = edit {
+        it[Keys.LINK] = on
+        if (!on) it[Keys.LINK_MANAGE] = false
+    }
+    suspend fun setLinkManage(on: Boolean) = edit { it[Keys.LINK_MANAGE] = on && it[Keys.LINK] == true }
+
+    suspend fun markDropsSeen(receivedAt: Long) = edit {
+        it[Keys.LAST_SEEN_DROP] = maxOf(receivedAt, it[Keys.LAST_SEEN_DROP] ?: 0L)
+    }
+
+    suspend fun applyLinkedDeviceSettings(
+        requested: com.aether.home.core.sync.LinkedDeviceSettings, expectedCode: String,
+    ): Boolean {
+        val usbOrBuiltIn = MicSource.entries.firstOrNull { it.name == requested.mic } ?: return false
+        if (requested.wakeWord !in com.aether.home.core.wakeword.WakeWordProfile.CHOICES || requested.sensitivity !in 1..5) return false
+        var applied = false
+        edit { p ->
+            if (p[Keys.LINK] != true || p[Keys.LINK_MANAGE] != true ||
+                p[Keys.DEVICE_MODE] != DeviceMode.STATIONARY.name || p[Keys.LINK_CODE] != expectedCode) return@edit
+            val profile = com.aether.home.core.wakeword.WakeWordProfile.decode(p[Keys.WAKE_PROFILE])
+            p[Keys.WAKE_PROFILE] = if (profile.wakeWord == requested.wakeWord) profile.encode()
+                else com.aether.home.core.wakeword.WakeWordProfile(wakeWord = requested.wakeWord, sensitivity = profile.sensitivity).encode()
+            p[Keys.WAKE_SENSITIVITY] = requested.sensitivity
+            p[Keys.MIC_SOURCE] = usbOrBuiltIn.name
+            p[Keys.SPEAK] = requested.speakReplies
+            applied = true
+        }
+        return applied
+    }
     suspend fun setLinkCode(code: String) = edit { it[Keys.LINK_CODE] = code.trim().take(32) }
     suspend fun setLinkName(name: String) = edit { it[Keys.LINK_NAME] = name.trim().take(40) }
     suspend fun setSystemWizardDone(on: Boolean) = edit { it[Keys.SYS_WIZARD] = on }

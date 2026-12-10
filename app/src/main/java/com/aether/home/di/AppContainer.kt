@@ -74,8 +74,9 @@ class AppContainer(app: Application) {
     val images = ImageIndex(app, http, appScope)
     val contacts = ContactResolver(app)
     val connectors = ConnectorRepository(app, http, connectivity, settings, appScope)
+    val media = MediaControl(app)
     val builtins = Builtins(
-        weather, CalendarAccess(app), MediaControl(app), EmailComposer(app), images, launcher,
+        weather, CalendarAccess(app), media, EmailComposer(app), images, launcher,
         presence = { presence }, connectors = { connectors }, systemStatus = systemStatus,
         camera = com.aether.home.media.CameraSnapshot(app), deviceMode = { currentDeviceMode },
     )
@@ -120,7 +121,8 @@ class AppContainer(app: Application) {
     // ── 0.8: Cloud-Vision / ML Kit, Bildgenerator ──
     val vision = com.aether.home.media.VisionService(app, cloud, fileShare)
     val imageGen = com.aether.home.connectors.ImageGenBuiltins(app, cloud, fileShare, connectivity)
-    val tools = com.aether.home.connectors.ToolsBuiltins(app, http, cloud, radio, connectivity)
+    val privateSpotify = com.aether.home.connectors.PrivateSpotify(app, settings)
+    val tools = com.aether.home.connectors.ToolsBuiltins(app, http, cloud, radio, connectivity, privateSpotify) { guestMode }
 
     // ── 0.9: Mini-Memory, Fokus-Modus, NFC, Gastprofil ──
     val memory = com.aether.home.assistant.MemoryRepository(app, appScope)

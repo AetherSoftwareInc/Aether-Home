@@ -29,7 +29,7 @@ enum class SystemGrant(val title: String, val why: String) {
     WRITE_SETTINGS("Systemeinstellungen ändern", "Helligkeit per Sprache und im Nachtmodus anpassen."),
     DND("Nicht stören", "„Nicht stören“ in Routinen ein- und ausschalten."),
     ACCESSIBILITY("Bedienungshilfe", "Auf Wunsch in WhatsApp/Messenger automatisch auf „Senden“ tippen und den Bildschirm ohne Admin sperren."),
-    BATTERY("Akku-Optimierung aus", "Samsung/One UI beendet Aether sonst im Dauerbetrieb (Wake-Word, Wecker, Quick-Drop)."),
+    BATTERY("Akku-Optimierung aus", "Samsung/One UI beendet Aether sonst im Dauerbetrieb (Wake-Word, Wecker, Aether Fast Drop)."),
 }
 
 class SystemAccess(private val context: Context) {

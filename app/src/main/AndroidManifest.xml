@@ -14,6 +14,7 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />      <!-- Wecker neu planen, Autostart -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <!-- Exakte Timer/Wecker: bis Android 12 SCHEDULE_EXACT_ALARM, ab Android 13 USE_EXACT_ALARM (Wecker-Funktion) -->
     <uses-permission
         android:name="android.permission.SCHEDULE_EXACT_ALARM"
@@ -138,6 +139,19 @@
             </intent-filter>
         </activity>
 
+        <activity-alias
+            android:name=".SpotifyCallback"
+            android:enabled="${privateSpotify}"
+            android:exported="true"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="aetherhome-spotify" android:host="callback" />
+            </intent-filter>
+        </activity-alias>
+
         <!-- Dashboard-Modus: „Aether als Startbildschirm“. Standardmäßig AUS, wird in den
              Einstellungen (Dashboard-Modus) per PackageManager eingeschaltet. -->
         <activity-alias
@@ -232,7 +246,7 @@
                 android:resource="@xml/accessibility_config" />
         </service>
 
-        <!-- Unsichtbare Dateiauswahl (Anhänge für WhatsApp/Messenger, Quick-Drop). -->
+        <!-- Unsichtbare Dateiauswahl (Anhänge für WhatsApp/Messenger, Aether Fast Drop). -->
         <activity
             android:name=".media.FilePickerActivity"
             android:excludeFromRecents="true"
