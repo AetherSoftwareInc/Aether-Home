@@ -27,7 +27,6 @@ set(GGML_CPU_ARM_ARCH "armv8.2-a+dotprod+fp16" CACHE STRING "" FORCE)
 FetchContent_Declare(
     llama
     URL https://github.com/ggml-org/llama.cpp/archive/refs/tags/${AETHER_LLAMA_TAG}.tar.gz
-    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
 )
 FetchContent_MakeAvailable(llama)
 
