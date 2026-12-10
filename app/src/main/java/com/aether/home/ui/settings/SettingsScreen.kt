@@ -29,6 +29,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Alarm
@@ -107,6 +108,7 @@ private enum class SettingsSection(val label: String, val subtitle: String, val 
     ENERGY("Energie", "Leistung, Ausgewogen, Akku sparen", Icons.Rounded.BatteryChargingFull, "System"),
     PERMISSIONS("Berechtigungen", "Freigaben verwalten", Icons.Rounded.Security, "System"),
     UPDATES("App-Updates", "Version & Auto-Update", Icons.Rounded.SystemUpdate, "System"),
+    ACCOUNT("Konto", "AETHER-Konto und angemeldete Geräte", Icons.Rounded.Person, "System"),
     ABOUT("Rechtliches & Info", "Datenschutz, Version", Icons.Rounded.Info, "System"),
 }
 
@@ -115,6 +117,7 @@ private enum class SettingsSection(val label: String, val subtitle: String, val 
 fun SettingsScreen(onBack: () -> Unit, onOpenLegal: () -> Unit, onOpenStore: () -> Unit) {
     var section by rememberSaveable { mutableStateOf(SettingsSection.CONTROL) }
     var compactDetail by rememberSaveable { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
         val compact = maxWidth < 680.dp
         val back = { if (compact && compactDetail) compactDetail = false else onBack() }
@@ -128,7 +131,17 @@ fun SettingsScreen(onBack: () -> Unit, onOpenLegal: () -> Unit, onOpenStore: () 
                     Text("Einstellungen", style = MaterialTheme.typography.headlineSmall)
                 }
                 Spacer(Modifier.size(Spacing.s))
-                SettingsSection.entries.groupBy { it.group }.forEach { (group, items) ->
+                OutlinedTextField(
+                    value = query, onValueChange = { query = it },
+                    label = { Text("Einstellung suchen") },
+                    singleLine = true, modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                )
+                val sections = SettingsSection.entries.filter {
+                    "${it.label} ${it.subtitle} ${it.group}".contains(query.trim(), ignoreCase = true)
+                }
+                if (sections.isEmpty()) Text("Keine Einstellung gefunden.", Modifier.padding(12.dp))
+                sections.groupBy { it.group }.forEach { (group, items) ->
                     Text(
                         group.uppercase(), style = MaterialTheme.typography.labelSmall, color = AetherColors.TextFaint,
                         modifier = Modifier.padding(start = 14.dp, top = Spacing.m, bottom = 4.dp),
@@ -141,7 +154,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpenLegal: () -> Unit, onOpenStore: () 
                                     .clip(RoundedCornerShape(14.dp))
                                     .background(if (selected) AetherColors.AccentDim.copy(alpha = 0.55f) else Color.Transparent)
                                     .clickable { section = item; compactDetail = true }
-                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    .padding(horizontal = 12.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 com.aether.home.ui.components.IconBadge(item.icon, size = 32.dp, tint = if (selected) AetherColors.Accent else AetherColors.TextDim)
@@ -197,6 +210,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpenLegal: () -> Unit, onOpenStore: () 
                             SettingsSection.SCREENSAVER -> ScreensaverSection()
                             SettingsSection.CONTENT -> ContentSection()
                             SettingsSection.PERMISSIONS -> PermissionsSection()
+                            SettingsSection.ACCOUNT -> AccountSection()
                             SettingsSection.ABOUT -> AboutSection(onOpenLegal)
                         }
                     }

@@ -35,9 +35,10 @@ sealed interface UpdateState {
     data object Checking : UpdateState
     data class UpToDate(val checkedAtMs: Long) : UpdateState
     data class Available(val manifest: ReleaseManifest, val url: String, val notes: String) : UpdateState
-    data class Downloading(val manifest: ReleaseManifest, val progress: Float) : UpdateState
+    data class Downloading(val manifest: ReleaseManifest, val progress: Float, val phase: String = "Wird heruntergeladen", val secondsLeft: Long? = null) : UpdateState
     data class ReadyToInstall(val manifest: ReleaseManifest, val file: File) : UpdateState
     data object Installing : UpdateState
+    data object Finished : UpdateState
     /** Android verlangt die Freigabe „Unbekannte Apps installieren“ für Aether. */
     data class NeedsInstallPermission(val manifest: ReleaseManifest, val file: File) : UpdateState
     data class Error(val message: String) : UpdateState
@@ -66,7 +67,9 @@ class AppUpdater(
 
     suspend fun check(): UpdateState {
         if (!connectivity.currentlyOnline()) return UpdateState.Error("Offline – Update-Prüfung später").also { _state.value = it }
-        _state.value = UpdateState.Checking
+        val previous = _state.value
+        if (previous is UpdateState.Downloading || previous is UpdateState.Installing || previous is UpdateState.Checking ||
+            !_state.compareAndSet(previous, UpdateState.Checking)) return _state.value
         val api = "https://api.github.com/repos/${BuildConfig.UPDATE_REPO}/releases/latest"
         val result = when (val r = http.getText(api, timeoutMs = 10_000, headers = mapOf("Accept" to "application/vnd.github+json"))) {
             is NetResult.Err -> UpdateState.Error(if (r.detail?.contains("404") == true) "Noch keine Veröffentlichung vorhanden" else "Update-Server: ${r.error.userMessage()}")
@@ -93,23 +96,57 @@ class AppUpdater(
 
     fun download() {
         val s = _state.value as? UpdateState.Available ?: return
-        scope.launch {
-            dir.mkdirs()
-            dir.listFiles()?.forEach { it.delete() }
-            val target = File(dir, "aether-${s.manifest.versionCode}.apk")
-            _state.value = UpdateState.Downloading(s.manifest, 0f)
-            when (val r = http.download(s.url, target) { p -> _state.value = UpdateState.Downloading(s.manifest, p) }) {
-                is NetResult.Err -> _state.value = UpdateState.Error("Download fehlgeschlagen: ${r.error.userMessage()}")
-                is NetResult.Ok -> {
-                    val sha = withContext(Dispatchers.IO) { sha256(target) }
-                    _state.value = if (sha.equals(s.manifest.sha256, ignoreCase = true)) {
-                        UpdateState.ReadyToInstall(s.manifest, target)
-                    } else {
-                        target.delete()
-                        UpdateState.Error("Prüfsumme falsch – Update verworfen")
-                    }
+        if (!_state.compareAndSet(s, UpdateState.Downloading(s.manifest, 0f))) return
+        scope.launch(Dispatchers.IO) {
+            val network = context.getSystemService(android.net.ConnectivityManager::class.java)
+            val speed = network.getNetworkCapabilities(network.activeNetwork)?.linkDownstreamBandwidthKbps ?: 0
+            val duration = when {
+                speed >= 30_000 -> 120_000L
+                speed >= 10_000 -> 180_000L
+                else -> 300_000L
+            }
+            val started = android.os.SystemClock.elapsedRealtime()
+            val actual = MutableStateFlow(0f)
+            val phase = MutableStateFlow("Wird heruntergeladen")
+            val animation = launch {
+                while (true) {
+                    val elapsed = android.os.SystemClock.elapsedRealtime() - started
+                    val fraction = (elapsed.toFloat() / duration).coerceIn(0f, 1f)
+                    val progress = if (elapsed < duration) minOf(fraction, actual.value) else actual.value
+                    val left = (duration - elapsed).coerceAtLeast(0)
+                    _state.value = UpdateState.Downloading(s.manifest, progress.coerceIn(0f, 0.99f), phase.value,
+                        if (left > 0) (left + 999) / 1000 else null)
+                    delay(200)
                 }
             }
+            val result = try {
+                dir.mkdirs()
+                val target = File(dir, "aether-${s.manifest.versionCode}.apk")
+                when (val response = http.download(s.url, target) { actual.value = it.coerceIn(0f, 0.94f) }) {
+                    is NetResult.Err -> UpdateState.Error("Download fehlgeschlagen: ${response.error.userMessage()}")
+                    is NetResult.Ok -> {
+                        phase.value = "Wird geprüft"
+                        actual.value = 0.96f
+                        if (!sha256(target).equals(s.manifest.sha256, ignoreCase = true)) {
+                            target.delete()
+                            UpdateState.Error("Prüfsumme falsch – Update verworfen")
+                        } else {
+                            actual.value = 0.99f
+                            phase.value = "Geprüft · Installation wird vorbereitet"
+                            delay((duration - (android.os.SystemClock.elapsedRealtime() - started)).coerceAtLeast(0))
+                            UpdateState.ReadyToInstall(s.manifest, target)
+                        }
+                    }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                UpdateState.Error("Update konnte nicht vorbereitet werden.")
+            } finally {
+                animation.cancel()
+                animation.join()
+            }
+            _state.value = result
         }
     }
 
@@ -156,12 +193,16 @@ class AppUpdater(
 
     internal fun onInstallResult(status: Int, message: String?) {
         _state.value = when (status) {
-            PackageInstaller.STATUS_SUCCESS -> UpdateState.Idle
+            PackageInstaller.STATUS_SUCCESS -> UpdateState.Finished
             PackageInstaller.STATUS_FAILURE_ABORTED -> UpdateState.Error("Installation abgebrochen")
             PackageInstaller.STATUS_FAILURE_CONFLICT, PackageInstaller.STATUS_FAILURE_INCOMPATIBLE ->
                 UpdateState.Error("Update passt nicht zur installierten App (anderer Signaturschlüssel?). Einmalig manuell installieren.")
             PackageInstaller.STATUS_FAILURE_STORAGE -> UpdateState.Error("Zu wenig Speicherplatz")
             else -> UpdateState.Error("Installation fehlgeschlagen${message?.let { ": $it" } ?: ""}")
+        }
+        if (status == PackageInstaller.STATUS_SUCCESS) scope.launch {
+            delay(8_000)
+            _state.compareAndSet(UpdateState.Finished, UpdateState.Idle)
         }
     }
 

@@ -39,8 +39,6 @@ import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import kotlinx.coroutines.flow.map
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.horizontalScroll
@@ -233,22 +231,24 @@ private fun StatusStrip(onOpenSettings: () -> Unit, onOpenLegal: () -> Unit, onO
             ) {
                 Icon(Icons.Rounded.Menu, contentDescription = "Menü öffnen", tint = Color.White, modifier = Modifier.size(28.dp))
             }
-            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+            if (menuOpen) QuickMenu(onDismiss = { menuOpen = false }) {
+                MenuGroup("Zuhause")
                 MenuItem("Einstellungen", Icons.Rounded.Settings) { menuOpen = false; onOpenSettings() }
                 MenuItem("Konnektoren-Store", Icons.Rounded.Extension) { menuOpen = false; onOpenStore() }
+                MenuGroup("Medien")
                 MenuItem("Kamera", Icons.Rounded.PhotoCamera) { menuOpen = false; c.bridge.emit(com.aether.home.system.UiEvent.OPEN_CAMERA) }
                 MenuItem("Aethers Fotos", Icons.Rounded.PhotoLibrary) { menuOpen = false; c.bridge.emit(com.aether.home.system.UiEvent.OPEN_GALLERY) }
+                MenuGroup("Geräte")
                 MenuItem("Betriebsmodus: stationär / mobil", Icons.Rounded.Devices) { menuOpen = false; c.deviceMode.chooserRequested.value = true }
                 MenuItem("Intercom & Aether Fast Drop", Icons.Rounded.Share) { menuOpen = false; dropOpen = true }
+                MenuGroup("System")
                 MenuItem(if (privacy) "Privatsphäre beenden" else "Privatsphäre an (Mikro & Kamera aus)", Icons.Rounded.MicOff) { menuOpen = false; vm.setPrivacy(!privacy) }
-                HorizontalDivider(color = AetherColors.Outline)
                 MenuItem("Bildschirmschoner starten", Icons.Rounded.Wallpaper) { menuOpen = false; c.idle.showScreensaverNow() }
                 MenuItem("Ruhemodus", Icons.Rounded.Bedtime) { menuOpen = false; c.presence.sleepNow() }
                 MenuItem("Inhalte aktualisieren", Icons.Rounded.Refresh) {
                     menuOpen = false
                     c.appScope.launch { c.weather.refresh(force = true); c.news.refresh(force = true) }
                 }
-                HorizontalDivider(color = AetherColors.Outline)
                 MenuItem("Nutzungsregeln & Datenschutz", Icons.Rounded.Gavel) { menuOpen = false; onOpenLegal() }
             }
         }
@@ -299,7 +299,41 @@ private fun StatusStrip(onOpenSettings: () -> Unit, onOpenLegal: () -> Unit, onO
 
 @Composable
 private fun MenuItem(text: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) {
-    DropdownMenuItem(text = { Text(text) }, leadingIcon = { Icon(icon, null, tint = AetherColors.TextDim) }, onClick = onClick)
+    androidx.compose.material3.Surface(
+        onClick = onClick, modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp), color = AetherColors.SurfaceHigh,
+    ) {
+        Row(
+            Modifier.heightIn(min = 52.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconBadge(icon, size = 34.dp, tint = AetherColors.Accent)
+            Spacer(Modifier.width(12.dp))
+            Text(text, style = MaterialTheme.typography.titleSmall)
+        }
+    }
+}
+
+@Composable
+private fun QuickMenu(onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Schnellzugriff") },
+        text = {
+            Column(
+                Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) { content() }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Schließen") } },
+        containerColor = AetherColors.Surface,
+    )
+}
+
+@Composable
+private fun MenuGroup(label: String) {
+    Text(label, color = AetherColors.Accent2, style = MaterialTheme.typography.labelLarge,
+        modifier = Modifier.padding(top = 8.dp))
 }
 
 @Composable

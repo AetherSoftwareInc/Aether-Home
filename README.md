@@ -1,8 +1,13 @@
 # Aether Home
 
-Natives Android-Command-Center in **Kotlin + Jetpack Compose**, durchgehend im **Querformat**, schlank gebaut, damit CPU/RAM für **On-Device-KI** frei bleiben.
+Aether Home ist ein deutschsprachiger Android-Assistent für das stationäre Dashboard und das Handy. Kotlin und Jetpack Compose bilden die gemeinsame Basis.
 
-> **Stand:** Das plattformunabhängige Modul `:core` (Moderation, Wake-Word, Energiemodi, Bildschirmschoner-Rotation, TTS-Textaufbereitung) ist kompiliert und mit 21 Unit-Tests abgesichert. Die Android-Schicht `:app` wird per GitHub Actions gebaut (`.github/workflows/android.yml`). Stellen mit **PLATZHALTER** markieren, wo externe Libraries, Modelle oder Dienste angebunden werden.
+| Dashboard | Handy |
+| --- | --- |
+| Aktivierungswort, Musik, Kamera, Wecker und Timer | Geräte verwalten, Bilder ansehen und Dateien per Aether Fast Drop austauschen |
+| Große Uhr und Status für Zuhören und Sprechen | Einstellungen und Assistent im Hochformat |
+
+Die Verbindung zwischen Dashboard und Handy funktioniert lokal im WLAN. Installierbare APKs, Versionshinweise und Prüfsummen stehen bei den GitHub Releases. [Aether Home Releases](https://github.com/AetherSoftwareInc/Aether-Home/releases)
 
 ---
 

@@ -120,6 +120,7 @@ internal fun AppUpdateSection() {
                         is UpdateState.Available -> "Neue Version ${st.manifest.versionName} verfügbar"
                         is UpdateState.Downloading -> "Lädt Version ${st.manifest.versionName} …"
                         is UpdateState.ReadyToInstall -> "Version ${st.manifest.versionName} ist bereit zur Installation"
+                        UpdateState.Finished -> "Fertig – Aether wurde aktualisiert."
                         UpdateState.Installing -> "Installation läuft – bitte im Android-Dialog bestätigen"
                         is UpdateState.NeedsInstallPermission -> "Bitte erlauben, dass Aether Updates installieren darf"
                         is UpdateState.Error -> st.message

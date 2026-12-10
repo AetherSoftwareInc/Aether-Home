@@ -36,6 +36,8 @@ val localProps = Properties().apply {
 fun cloudKey(env: String, prop: String): String =
     (System.getenv(env)?.takeIf { it.isNotBlank() } ?: localProps.getProperty(prop).orEmpty())
         .trim().filter { it.isLetterOrDigit() || it == '-' || it == '_' }
+val accountKey = (System.getenv("AETHER_SUPABASE_PUBLISHABLE_KEY") ?: localProps.getProperty("aether.supabasePublishableKey").orEmpty())
+    .trim().takeIf { it.matches(Regex("sb_publishable_[A-Za-z0-9_-]+")) }.orEmpty()
 val groqDefaultKey = cloudKey("GROQ_API_KEY", "groq.key")
 val xaiDefaultKey = cloudKey("XAI_API_KEY", "xai.key")
 val googleDefaultKey = cloudKey("GOOGLE_API_KEY", "google.key")
@@ -83,6 +85,7 @@ android {
 
         // Auto-Update-Quelle (GitHub Releases) und Konnektor-Store-Quellen (die erste erreichbare gewinnt).
         buildConfigField("String", "UPDATE_REPO", "\"AetherSoftwareInc/Aether-Home\"")
+        buildConfigField("String", "AETHER_PUBLISHABLE_KEY", "\"$accountKey\"")
         buildConfigField("String", "GROQ_DEFAULT_KEY", "\"$groqDefaultKey\"")
         buildConfigField("String", "XAI_DEFAULT_KEY", "\"$xaiDefaultKey\"")
         buildConfigField("String", "GOOGLE_DEFAULT_KEY", "\"$googleDefaultKey\"")

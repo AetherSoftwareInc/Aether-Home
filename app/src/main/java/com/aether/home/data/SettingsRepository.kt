@@ -445,7 +445,34 @@ class SettingsRepository(private val context: Context) {
         it[Keys.PLACE] = name
     }
 
+    internal data class AccountPreferences(val speakReplies: Boolean, val sensitivity: Int, val timestamp: Long)
+
+    private val accountSyncTime = longPreferencesKey("account_preferences_ts")
+
+    internal suspend fun accountPreferences(): AccountPreferences {
+        val p = context.dataStore.data.first()
+        return AccountPreferences(p[Keys.SPEAK] ?: true, p[Keys.WAKE_SENSITIVITY] ?: AppSettings().wakeSensitivity,
+            p[accountSyncTime] ?: 0L)
+    }
+
+    internal suspend fun applyAccountPreferences(remote: AccountPreferences) {
+        context.dataStore.edit { p ->
+            if (remote.timestamp > (p[accountSyncTime] ?: 0L)) {
+                p[Keys.SPEAK] = remote.speakReplies
+                p[Keys.WAKE_SENSITIVITY] = remote.sensitivity.coerceIn(1, 5)
+                p[accountSyncTime] = remote.timestamp
+            }
+        }
+    }
+
     private suspend fun edit(block: (MutablePreferences) -> Unit) {
-        context.dataStore.edit { block(it) }
+        context.dataStore.edit { p ->
+            val previousSpeak = p[Keys.SPEAK]
+            val previousSensitivity = p[Keys.WAKE_SENSITIVITY]
+            block(p)
+            if (p[Keys.SPEAK] != previousSpeak || p[Keys.WAKE_SENSITIVITY] != previousSensitivity) {
+                p[accountSyncTime] = maxOf(System.currentTimeMillis(), (p[accountSyncTime] ?: 0L) + 1)
+            }
+        }
     }
 }

@@ -50,6 +50,7 @@ class AppContainer(app: Application) {
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     val settings = SettingsRepository(app)
+    internal val account = com.aether.home.data.AetherAccount(app, settings)
     val connectivity = ConnectivityMonitor(app, appScope)
     val systemStatus = SystemStatusMonitor(app, appScope)
     val power = PowerModeController(settings, systemStatus, appScope)
@@ -238,6 +239,19 @@ class AppContainer(app: Application) {
         launch { idle.watch(power.profile) }
         launch { contentRefreshLoop() }
         launch { wakeWord.run() }
+        launch {
+            while (true) {
+                if (account.configured && account.hasLocalSession && connectivity.currentlyOnline()) {
+                    try {
+                        account.overview()
+                        if (account.syncEnabled) account.syncSettings()
+                    } catch (_: com.aether.home.data.AccountError) {
+                        // Kontofehler unterbrechen den Assistenten nicht.
+                    }
+                }
+                delay(10 * 60_000L)
+            }
+        }
     }
 
     /** Aktualisiert Online-Inhalte im Takt des Energieprofils – und sofort, sobald wieder Netz da ist. */

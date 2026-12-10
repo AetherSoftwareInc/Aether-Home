@@ -268,7 +268,8 @@ fun AetherRoot(container: AppContainer) {
                         if (s.privacyMode && !needsConsent) com.aether.home.ui.home.PrivacyIndicator(onDisable = { vm.setPrivacy(false) })
 
                         // Status-Lichtbalken (Zuhören · Denken · Sprechen) – auf jedem Bildschirm sichtbar.
-                        com.aether.home.ui.home.AssistantLightBar(assistantStatus, Modifier.align(androidx.compose.ui.Alignment.BottomCenter))
+                        val showingUpdate = !needsConsent && com.aether.home.ui.home.UpdatePresentation(container, Modifier.align(androidx.compose.ui.Alignment.BottomCenter))
+                        if (!showingUpdate) com.aether.home.ui.home.AssistantLightBar(assistantStatus, Modifier.align(androidx.compose.ui.Alignment.BottomCenter))
 
                         // Betriebsmodus: beim ersten Start fragen, später über das Menü.
                         if (!needsConsent && (s.deviceMode == null || chooserRequested)) {

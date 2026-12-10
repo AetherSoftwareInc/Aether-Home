@@ -286,6 +286,10 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
             reply(currentTrack())
             return false
         }
+        com.aether.home.core.tools.TableGames.reply(clean)?.let {
+            reply(it)
+            return false
+        }
         if (handleAwaiting(clean)) return false
         awaitingSkill?.let { (id, original) ->
             awaitingSkill = null
