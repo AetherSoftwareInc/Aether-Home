@@ -14,6 +14,11 @@ object DeviceVoiceCommands {
             "(?:gibt es|ist ein) (?:ein neues |neue |ein )?updates?(?: verfuegbar)?|" +
             "(?:update|updates) (?:suchen|pruefen))(?: bitte)?",
     )
+    private val install = Regex(
+        "(?:bitte )?(?:(?:installier(?:e)?|spiel(?:e)?) (?:das |die )?(?:neue |neuen )?(?:app )?updates?(?: ein)?(?: jetzt)?|" +
+            "(?:mach(?:e)?|fuehr(?:e)?) (?:das |die )?updates?(?: jetzt)?(?: aus)?|" +
+            "(?:das )?updates? installieren|aktualisier(?:e)? (?:dich|die app|aether)(?: jetzt)?)(?: bitte)?",
+    )
     private val hatPhoto = Regex(
         "(?:bitte )?(?:mach(?:e)?|nimm|knips(?:e)?) (?:ein foto|ein bild|ein selfie)" +
             "(?: von mir)? und (?:setz(?:e)? mir (?:einen|nen) hut auf|" +
@@ -28,6 +33,14 @@ object DeviceVoiceCommands {
         }
 
     fun checksForUpdates(command: String): Boolean = update.matches(command)
+
+    private val checkAndInstall = Regex(
+        "(?:bitte )?(?:such(?:e)?|pruef(?:e)?|check(?:e)?) (?:nach )?updates? und (?:installier(?:e)?|lad(?:e)?)(?: sie| es| das update| die updates?)?(?: herunter| runter| ein)?(?: bitte)?",
+    )
+
+    fun checksAndInstallsUpdate(command: String): Boolean = checkAndInstall.matches(command)
+
+    fun installsUpdate(command: String): Boolean = install.matches(command)
 
     fun takesHatPhoto(command: String): Boolean = hatPhoto.matches(command)
 

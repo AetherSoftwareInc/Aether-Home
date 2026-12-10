@@ -25,6 +25,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -233,6 +234,36 @@ class AppUpdater(
             delay(8_000)
             _state.compareAndSet(UpdateState.Finished, UpdateState.Idle)
         }
+    }
+
+    /**
+     * Sprachbefehl „installiere das Update“ (optional mit vorheriger Prüfung): lädt bei Bedarf herunter,
+     * prüft SHA-256 wie gewohnt und führt bei vorhandener Freigabe zur Android-Bestätigung (die bleibt per Tipp).
+     * Gibt eine kurze Antwort für die Sprachausgabe zurück.
+     */
+    suspend fun installFromVoice(checkFirst: Boolean): String {
+        if (checkFirst || _state.value is UpdateState.Idle || _state.value is UpdateState.UpToDate ||
+            _state.value is UpdateState.Error || _state.value == UpdateState.Finished) {
+            when (val r = check()) {
+                is UpdateState.UpToDate, UpdateState.Finished -> return "Aether ist auf dem neuesten Stand. Es gibt nichts zu installieren."
+                is UpdateState.Error -> return r.message
+                else -> Unit
+            }
+        }
+        if (_state.value is UpdateState.Available) download()
+        val ready = _state.first {
+            it is UpdateState.ReadyToInstall || it is UpdateState.NeedsInstallPermission || it is UpdateState.Error ||
+                it is UpdateState.Installing || it is UpdateState.Idle || it is UpdateState.UpToDate
+        }
+        if (ready is UpdateState.Error) return ready.message
+        if (ready is UpdateState.Installing) return "Die Installation läuft bereits. Bitte bestätige sie auf dem Bildschirm."
+        if (ready !is UpdateState.ReadyToInstall && ready !is UpdateState.NeedsInstallPermission) return "Gerade ist kein Update zum Installieren da."
+        if (!canInstallPackages()) {
+            install() // setzt NeedsInstallPermission, damit die Update-Ansicht den Freigabe-Knopf zeigt
+            return "Das Update ist geladen und geprüft. Erlaube Aether einmalig unter Einstellungen, Apps, Aether, Unbekannte Apps installieren. Sag danach noch mal: installiere das Update."
+        }
+        install()
+        return "Das Update ist geprüft. Bitte bestätige die Installation auf dem Bildschirm."
     }
 
     /** Hintergrund-Prüfung gemäß Einstellung: höchstens alle 12 Stunden. */

@@ -304,6 +304,15 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
             )
             return false
         }
+        if (DeviceVoiceCommands.installsUpdate(command) || DeviceVoiceCommands.checksAndInstallsUpdate(command)) {
+            val both = DeviceVoiceCommands.checksAndInstallsUpdate(command)
+            reply(c.appScope.async { c.updater.installFromVoice(checkFirst = both) }.await())
+            return false
+        }
+        if (com.aether.home.core.media.NowPlayingQuestion.asksToRecognize(clean, wakeWord)) {
+            reply("Die Musikerkennung per Mikrofon ist noch nicht eingerichtet, es fehlt ein Erkennungsdienst. Frag mich stattdessen, was gerade läuft, wenn die Musik auf diesem Gerät spielt.")
+            return false
+        }
         if (DeviceVoiceCommands.checksForUpdates(command)) {
             val result = c.appScope.async { c.updater.check() }.await()
             reply(when (result) {
