@@ -15,8 +15,8 @@ class CameraSkillTest {
 
     @Test fun phrases() {
         assertEquals("describe", action("Was siehst du?"))
-        assertEquals("describe", action("Schau mal, was ist das?"))
-        assertEquals("describe", action("Was ist das?"))
+        assertEquals("identify", action("Schau mal, was ist das?"))
+        assertEquals("identify", action("Was ist das?"))
         assertEquals("describe", action("Schau mal"))
         assertEquals("read", action("Was steht da drauf?"))
         assertEquals("read", action("Lies mir das vor"))

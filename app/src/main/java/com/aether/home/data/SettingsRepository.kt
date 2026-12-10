@@ -136,6 +136,17 @@ data class AppSettings(
     val linkName: String = "",
     /** Geführter System-Assistent (Device Admin, Freigaben) wurde gezeigt. */
     val systemWizardDone: Boolean = false,
+    // ── seit 0.8.0: SambaNova-First ──
+    /** Cloud-KI (SambaNova) hat Vorrang, solange Internet da ist. */
+    val cloudAiEnabled: Boolean = true,
+    /** API-Key – nur im App-Speicher (kein Backup, nie im Git). */
+    val cloudApiKey: String = "",
+    /** Standard-Key aus dem Build wurde einmalig übernommen. */
+    val cloudKeySeeded: Boolean = false,
+    val cloudModel: String = com.aether.home.core.cloud.SambaNova.DEFAULT_MODEL,
+    val cloudVisionModel: String = com.aether.home.core.cloud.SambaNova.DEFAULT_VISION_MODEL,
+    /** Lokal-Only: nie Cloud, auch wenn Internet da ist. */
+    val aiLocalOnly: Boolean = false,
 )
 
 /** Alle Einstellungen lokal in DataStore – keine Cloud-Synchronisierung, kein Tracking. */
@@ -180,6 +191,12 @@ class SettingsRepository(private val context: Context) {
         val HW_CONFIGURED = booleanPreferencesKey("hardware_configured")
         val BARGE_IN = booleanPreferencesKey("barge_in_voice")
         val PRIVACY = booleanPreferencesKey("privacy_mode")
+        val CLOUD_ON = booleanPreferencesKey("cloud_ai_enabled")
+        val CLOUD_KEY = stringPreferencesKey("cloud_api_key")
+        val CLOUD_SEEDED = booleanPreferencesKey("cloud_key_seeded")
+        val CLOUD_MODEL = stringPreferencesKey("cloud_model")
+        val CLOUD_VISION = stringPreferencesKey("cloud_vision_model")
+        val LOCAL_ONLY = booleanPreferencesKey("ai_local_only")
         val BRIEFING = booleanPreferencesKey("briefing_enabled")
         val BRIEFING_WINDOW = stringPreferencesKey("briefing_window")
         val BRIEFING_LAST = stringPreferencesKey("briefing_last_date")
@@ -242,6 +259,12 @@ class SettingsRepository(private val context: Context) {
                 hardwareConfigured = p[Keys.HW_CONFIGURED] ?: d.hardwareConfigured,
                 bargeInByVoice = p[Keys.BARGE_IN] ?: d.bargeInByVoice,
                 privacyMode = p[Keys.PRIVACY] ?: d.privacyMode,
+                cloudAiEnabled = p[Keys.CLOUD_ON] ?: d.cloudAiEnabled,
+                cloudApiKey = p[Keys.CLOUD_KEY] ?: d.cloudApiKey,
+                cloudKeySeeded = p[Keys.CLOUD_SEEDED] ?: d.cloudKeySeeded,
+                cloudModel = (p[Keys.CLOUD_MODEL] ?: d.cloudModel).ifBlank { d.cloudModel },
+                cloudVisionModel = (p[Keys.CLOUD_VISION] ?: d.cloudVisionModel).ifBlank { d.cloudVisionModel },
+                aiLocalOnly = p[Keys.LOCAL_ONLY] ?: d.aiLocalOnly,
                 briefingEnabled = p[Keys.BRIEFING] ?: d.briefingEnabled,
                 briefingWindow = p[Keys.BRIEFING_WINDOW] ?: d.briefingWindow,
                 briefingLastDate = p[Keys.BRIEFING_LAST] ?: d.briefingLastDate,
@@ -297,6 +320,19 @@ class SettingsRepository(private val context: Context) {
     suspend fun setHardwareConfigured(on: Boolean) = edit { it[Keys.HW_CONFIGURED] = on }
     suspend fun setBargeInByVoice(on: Boolean) = edit { it[Keys.BARGE_IN] = on }
     suspend fun setPrivacyMode(on: Boolean) = edit { it[Keys.PRIVACY] = on }
+    suspend fun setCloudAiEnabled(on: Boolean) = edit { it[Keys.CLOUD_ON] = on }
+    suspend fun setCloudApiKey(key: String) = edit { it[Keys.CLOUD_KEY] = key.trim().take(200); it[Keys.CLOUD_SEEDED] = true }
+    suspend fun setCloudModel(model: String) = edit { it[Keys.CLOUD_MODEL] = model.trim().take(80) }
+    suspend fun setCloudVisionModel(model: String) = edit { it[Keys.CLOUD_VISION] = model.trim().take(80) }
+    suspend fun setAiLocalOnly(on: Boolean) = edit { it[Keys.LOCAL_ONLY] = on }
+
+    /** Übernimmt einmalig einen beim Build hinterlegten Standard-Key (nie im Quellcode). */
+    suspend fun seedCloudKey(defaultKey: String) = edit {
+        if (it[Keys.CLOUD_SEEDED] != true) {
+            if ((it[Keys.CLOUD_KEY] ?: "").isBlank() && defaultKey.isNotBlank()) it[Keys.CLOUD_KEY] = defaultKey.trim()
+            it[Keys.CLOUD_SEEDED] = true
+        }
+    }
     suspend fun setBriefingEnabled(on: Boolean) = edit { it[Keys.BRIEFING] = on }
     suspend fun setBriefingWindow(w: String) = edit { it[Keys.BRIEFING_WINDOW] = w.take(20) }
     suspend fun setBriefingLastDate(d: String) = edit { it[Keys.BRIEFING_LAST] = d }

@@ -133,8 +133,9 @@ class ExtraBuiltins(
     private suspend fun resolveFile(kind: FileKind, source: FileSource): SharedFile? = when (source) {
         FileSource.CAMERA -> camera()?.let { bmp -> try { files.fromBitmap(bmp) } finally { bmp.recycle() } }
         FileSource.LATEST -> {
-            // 1. zuletzt per Quick-Drop empfangen, 2. neuestes Foto, 3. Auswahl
-            link().latestFile { FileRequests.matches(kind, it) }?.let { (item, f) -> files.fromPrivateFile(f, item.mime) }
+            // 0. zuletzt von Aether erzeugtes/gezeigtes Bild, 1. zuletzt per Quick-Drop empfangen, 2. neuestes Foto, 3. Auswahl
+            (if (kind == FileKind.IMAGE || kind == FileKind.ANY) files.recentImage()?.let { files.fromPrivateFile(it, "image/jpeg") } else null)
+                ?: link().latestFile { FileRequests.matches(kind, it) }?.let { (item, f) -> files.fromPrivateFile(f, item.mime) }
                 ?: (if (kind == FileKind.IMAGE || kind == FileKind.ANY) files.latestImage() else null)
                 ?: files.pick(kind)
         }

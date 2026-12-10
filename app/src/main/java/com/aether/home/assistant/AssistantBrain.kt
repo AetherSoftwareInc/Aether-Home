@@ -50,7 +50,7 @@ class LocalRulesBrain(
 
     override suspend fun reply(prompt: String, history: List<ChatMessage>): String =
         known(prompt, aiAvailable = false)
-            ?: "Dafür brauche ich das lokale KI-Modell. Du kannst es unter Einstellungen → KI-Modell herunterladen – es läuft komplett auf dem Gerät."
+            ?: "Dafür brauche ich KI: Hinterlege unter Einstellungen → KI einen SambaNova-Key (Cloud) oder lade ein lokales Modell herunter."
 
     /**
      * Sofortige Antwort ohne KI – oder null, wenn die Frage etwas für das Sprachmodell ist.

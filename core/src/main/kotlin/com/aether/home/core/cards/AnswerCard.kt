@@ -16,6 +16,8 @@ enum class CardKind(val icon: String) {
     CALENDAR("event"),
     DROP("download"),
     ROUTINE("bolt"),
+    IMAGE("image"),
+    VISION("visibility"),
     INFO("info"),
 }
 
@@ -29,6 +31,8 @@ data class AnswerCard(
     /** Anzeigedauer. */
     val durationMs: Long = 20_000,
     val createdAt: Long = System.currentTimeMillis(),
+    /** Bild aus dem App-Speicher (generiert oder analysiert) – wird groß angezeigt. */
+    val imagePath: String? = null,
 ) {
     companion object {
         const val MAX_LINES = 8
@@ -48,6 +52,8 @@ object Cards {
         builtin == "monitor.status" -> CardKind.SYSTEM
         builtin == "monitor.hosts" || builtin == "monitor.host" -> CardKind.NETWORK
         builtin.startsWith("transit.") -> CardKind.TRANSIT
+        builtin.startsWith("image.") -> CardKind.IMAGE
+        builtin.startsWith("camera.describe") || builtin.startsWith("camera.read") || builtin.startsWith("vision.") -> CardKind.VISION
         else -> null
     }
 }

@@ -96,10 +96,12 @@ class AppContainer(app: Application) {
     // ── Phase 2: lokale KI ──
     val models = com.aether.home.ai.ModelManager(app, http, connectivity, appScope)
     val llm = com.aether.home.ai.LocalLlm(app, appScope)
-    val ai = com.aether.home.ai.AiAssistant(app, models, llm, settings, connectors)
+    /** SambaNova-First: Cloud-KI hat Vorrang; llama.cpp nur als Ausweichlösung. */
+    val cloud = com.aether.home.ai.CloudLlm(settings, connectivity, appScope)
+    val ai = com.aether.home.ai.AiAssistant(app, models, llm, settings, connectors, cloud)
 
     // ── Geräteanpassung: stationär (Echo-Show) / mobil (Haupt-Smartphone) ──
-    val deviceMode = com.aether.home.system.DeviceModeController(app, settings, connectors, presence, llm, ai, appScope)
+    val deviceMode = com.aether.home.system.DeviceModeController(app, settings, connectors, presence, llm, ai, appScope, cloud.preferred)
 
     // ── Phase 3: Medien ──
     val radio = com.aether.home.media.RadioRepository(app, http, connectivity, appScope)
@@ -115,6 +117,13 @@ class AppContainer(app: Application) {
         app, settings, presence, systemStatus, weather, household, connectors, { executor }, appScope,
     )
 
+    // ── 0.8: SambaNova Vision / ML Kit, Bildgenerator ──
+    val vision = com.aether.home.media.VisionService(app, cloud, fileShare)
+    val imageGen = com.aether.home.connectors.ImageGenBuiltins(app, cloud, fileShare, connectivity)
+
+    /** Bild per Teilen-Menü angekommen (liegt als „aktuelles Bild“ bereit) – Wert: optionale Frage dazu. */
+    val sharedImages = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 2)
+
     /** Zuletzt bekannter Betriebsmodus (für synchrone Abfragen). */
     @Volatile var currentDeviceMode: com.aether.home.core.ai.DeviceMode? = null
         private set
@@ -129,7 +138,15 @@ class AppContainer(app: Application) {
             link = { link }, connectors = { connectors },
             camera = { builtins.snapshotForSharing(front = currentDeviceMode != com.aether.home.core.ai.DeviceMode.MOBILE) },
         )
+        builtins.vision = vision
+        builtins.imageGen = imageGen
+        builtins.latestImage = {
+            fileShare.recentImage()?.let { vision.load(it) }
+                ?: link.latestFile { it.startsWith("image/") }?.let { (_, f) -> vision.load(f) }
+                ?: (if (fileShare.hasImagePermission()) fileShare.latestImage()?.let { vision.load(it.uri) } else null)
+        }
         link.start()
+        cloud.start()
         proactive.start()
         fileShare.cleanup()
         // Privatsphäre-Modus: Mikrofon und Kamera hart aus (sofort, ohne Neustart).

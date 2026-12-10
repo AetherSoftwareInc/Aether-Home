@@ -5,4 +5,5 @@
     <string name="accessibility_description">Optional. Aether tippt NUR nach deiner Bestätigung („Ja, senden“) einmal auf „Senden“ in WhatsApp oder Messenger und kann den Bildschirm sperren. Aether liest dabei keine Chats mit und speichert nichts. Die Bedienungshilfe reagiert nur auf WhatsApp, WhatsApp Business und Messenger.</string>
     <string name="admin_label">Aether – Bildschirm sperren</string>
     <string name="admin_description">Erlaubt Aether ausschließlich, den Bildschirm auf Zuruf zu sperren.</string>
+    <string name="share_to_aether">Aether: Bild erklären</string>
 </resources>

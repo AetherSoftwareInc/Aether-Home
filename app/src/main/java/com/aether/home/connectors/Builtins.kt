@@ -4,6 +4,9 @@ import android.Manifest
 import android.net.Uri
 import com.aether.home.core.connectors.GermanDateTime
 import com.aether.home.core.settings.DetailLevel
+import com.aether.home.core.vision.VisionMode
+import com.aether.home.core.vision.VisionRequests
+import com.aether.home.core.vision.VisionSource
 import com.aether.home.data.content.Weather
 import com.aether.home.data.content.WeatherCodes
 import com.aether.home.data.content.WeatherRepository
@@ -42,6 +45,13 @@ class Builtins(
     /** Fähigkeiten seit 0.7 (Dateiversand, System, Listen, Monitor, ÖPNV, Quick-Drop) – vom AppContainer gesetzt. */
     @Volatile var extra: ExtraBuiltins? = null
 
+    /** Seit 0.8: Bildanalyse (SambaNova Vision / ML Kit) und Bildgenerator – vom AppContainer gesetzt. */
+    @Volatile var vision: com.aether.home.media.VisionService? = null
+    @Volatile var imageGen: ImageGenBuiltins? = null
+
+    /** Liefert das „aktuelle“ Bild (zuletzt erzeugt/geteilt/empfangen oder neuestes Foto). */
+    @Volatile var latestImage: (suspend () -> android.graphics.Bitmap?)? = null
+
     companion object {
         val SUPPORTED = setOf(
             "weather.current", "weather.forecast", "weather.place",
@@ -52,7 +62,7 @@ class Builtins(
             "apps.launch", "apps.return_home",
             "presence.set", "presence.sleep",
             "camera.describe", "camera.read", "camera.photo",
-        ) + ExtraBuiltins.SUPPORTED
+        ) + ExtraBuiltins.SUPPORTED + ImageGenBuiltins.SUPPORTED
         private val DAY = DateTimeFormatter.ofPattern("EEEE, d. MMMM", Locale.GERMAN)
         private val TIME = DateTimeFormatter.ofPattern("HH:mm", Locale.GERMAN)
     }
@@ -76,10 +86,10 @@ class Builtins(
         "apps.return_home" -> { launcher.returnToDashboard(); ActionResult.Done("Zurück zum Dashboard.") }
         "presence.set" -> presenceSet(call)
         "presence.sleep" -> { presence().sleepNow(); ActionResult.Done("Gute Nacht – ich gehe in den Ruhemodus.") }
-        "camera.describe" -> cameraDescribe(call)
-        "camera.read" -> cameraRead(call)
+        "camera.describe" -> if (vision != null) cameraVision(call, VisionMode.DESCRIBE) else cameraDescribe(call)
+        "camera.read" -> if (vision != null) cameraVision(call, VisionMode.READ) else cameraRead(call)
         "camera.photo" -> cameraPhoto(call)
-        else -> extra?.run(name, call) ?: ActionResult.Failed("Die Fähigkeit „$name“ benötigt ein App-Update.")
+        else -> extra?.run(name, call) ?: imageGen?.run(name, call) ?: ActionResult.Failed("Die Fähigkeit „$name“ benötigt ein App-Update.")
     }
 
     /** Foto für „Mach ein Foto und schick es an …“ (Kamera kurz von der Anwesenheitserkennung ausleihen). */
@@ -275,6 +285,42 @@ class Builtins(
 
     private suspend fun snap(call: ActionCall): android.graphics.Bitmap? =
         presence().withCameraReleased { camera.capture(useFront(call)) }
+
+    /**
+     * Bildanalyse: Kamera, „das Bild“ (zuletzt erzeugt/geteilt/empfangen) oder Bildschirm.
+     * Online → SambaNova Vision (Streaming-Sprachausgabe), sonst ML Kit auf dem Gerät.
+     */
+    private suspend fun cameraVision(call: ActionCall, fallbackMode: VisionMode): ActionResult {
+        val v = vision ?: return cameraDescribe(call)
+        val mode = call.arg("mode").takeIf { it.isNotBlank() }?.let { VisionRequests.mode(it) } ?: fallbackMode
+        val source = VisionRequests.source(call.arg("source"))
+        val bmp: android.graphics.Bitmap = when (source) {
+            VisionSource.CAMERA -> {
+                if (presence().privacy) return ActionResult.Failed("Im Privatsphäre-Modus ist die Kamera aus. Sag „Privatsphäre aus“, dann schaue ich hin.")
+                if (!hasCamera()) return ActionResult.NeedsPermission(Manifest.permission.CAMERA, cameraPermissionText)
+                snap(call) ?: return ActionResult.Failed("Die Kamera ist gerade nicht verfügbar.")
+            }
+            VisionSource.LATEST -> latestImage?.invoke()
+                ?: return ActionResult.Failed("Ich habe gerade kein Bild. Teile eines mit Aether, schick es per Quick-Drop oder frag „Was siehst du?“.")
+            VisionSource.SCREEN -> com.aether.home.system.AetherAccessibilityService.screenshot()
+                ?: return ActionResult.Failed("Für den Bildschirm brauche ich die Bedienungshilfe „Aether – Senden & Sperren“ (Einstellungen → Systemverwaltung, ab Android 11).")
+        }
+        return try {
+            val r = v.analyze(
+                bmp,
+                com.aether.home.core.vision.VisionRequest(mode, source),
+                brief = call.detail == DetailLevel.BRIEF,
+                allowCloud = call.arg("setting.vision_cloud") != "false",
+            )
+            ActionResult.Done(
+                r.text,
+                card = com.aether.home.media.VisionService.card(r, mode),
+                spoken = r.streamed,
+            )
+        } finally {
+            bmp.recycle()
+        }
+    }
 
     private suspend fun cameraDescribe(call: ActionCall): ActionResult {
         if (!hasCamera()) return ActionResult.NeedsPermission(Manifest.permission.CAMERA, cameraPermissionText)

@@ -17,6 +17,9 @@ import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Screenshot
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.BrightnessMedium
@@ -128,6 +131,15 @@ object AetherIcons {
         "add_task" to Icons.Rounded.AddTask,
         "delete" to Icons.Rounded.Delete,
         "phone_android" to Icons.Rounded.PhoneAndroid,
+        "palette" to Icons.Rounded.Palette,
+        "image" to Icons.Rounded.Image,
+        "image_search" to Icons.Rounded.ImageSearch,
+        "lightbulb" to Icons.Rounded.Lightbulb,
+        "search" to Icons.Rounded.Search,
+        "screenshot_monitor" to Icons.Rounded.Screenshot,
+        "text_snippet" to Icons.Rounded.TextFields,
+        "refresh" to Icons.Rounded.Refresh,
+        "cloud" to Icons.Rounded.Cloud,
     )
 
     fun named(name: String?): ImageVector = byName[name ?: ""] ?: Icons.Rounded.Extension

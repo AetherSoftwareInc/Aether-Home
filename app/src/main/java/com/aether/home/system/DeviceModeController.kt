@@ -34,6 +34,8 @@ class DeviceModeController(
     private val llm: LocalLlm,
     private val ai: AiAssistant,
     private val scope: CoroutineScope,
+    /** SambaNova wird gerade bevorzugt → lokales Modell bleibt entladen (RAM/Akku). */
+    private val cloudPreferred: kotlinx.coroutines.flow.Flow<Boolean>,
 ) {
     /** Menü „Betriebsmodus …“ öffnet die Auswahl erneut. */
     val chooserRequested = kotlinx.coroutines.flow.MutableStateFlow(false)
@@ -89,12 +91,22 @@ class DeviceModeController(
      */
     fun start() {
         scope.launch {
-            combine(settings.settings.map { it.deviceMode to it.aiModelId }, presence.ui.map { it.running && it.present && !it.sleeping }) { (mode, model), present ->
-                Triple(mode, model, present)
-            }.distinctUntilChanged().collect { (mode, model, present) ->
-                val warm = mode == DeviceMode.STATIONARY && present && model.isNotBlank()
-                llm.idleUnloadMs = if (mode == DeviceMode.MOBILE) 3 * 60_000L else 10 * 60_000L
+            combine(
+                settings.settings.map { it.deviceMode to it.aiModelId },
+                presence.ui.map { it.running && it.present && !it.sleeping },
+                cloudPreferred,
+            ) { (mode, model), present, cloud ->
+                Warmth(mode, model, present, cloud)
+            }.distinctUntilChanged().collect { (mode, model, present, cloud) ->
+                // Cloud aktiv → lokales Modell gar nicht erst im RAM halten; offline/Lokal-Modus → wie bisher vorwärmen.
+                val warm = !cloud && mode == DeviceMode.STATIONARY && present && model.isNotBlank()
+                llm.idleUnloadMs = when {
+                    cloud -> 60_000L // nach einem Ausweich-Einsatz schnell wieder freigeben
+                    mode == DeviceMode.MOBILE -> 3 * 60_000L
+                    else -> 10 * 60_000L
+                }
                 llm.keepWarm = warm
+                if (cloud && llm.isLoaded) llm.unloadNow()
                 if (warm && !lowMemory()) runCatching { ai.preload() }
                 if (mode == DeviceMode.STATIONARY && !present && lowMemory()) llm.unloadNow()
             }
@@ -122,3 +134,5 @@ class DeviceModeController(
         const val APPS = "aether.apps"
     }
 }
+
+private data class Warmth(val mode: DeviceMode?, val model: String, val present: Boolean, val cloud: Boolean)

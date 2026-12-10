@@ -83,6 +83,34 @@ class AetherAccessibilityService : AccessibilityService() {
             sentCount = 0
         }
 
+        /** Bildschirmfoto für „Erklär mir den Bildschirm“ (Android 11+). Nur im Speicher, nie gespeichert. */
+        suspend fun screenshot(): android.graphics.Bitmap? {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+            val s = instance?.get() ?: return null
+            return kotlinx.coroutines.withTimeoutOrNull(5_000) {
+                kotlinx.coroutines.suspendCancellableCoroutine<android.graphics.Bitmap?> { cont ->
+                    s.takeScreenshot(
+                        android.view.Display.DEFAULT_DISPLAY,
+                        s.mainExecutor,
+                        object : AccessibilityService.TakeScreenshotCallback {
+                            override fun onSuccess(result: AccessibilityService.ScreenshotResult) {
+                                val buffer = result.hardwareBuffer
+                                val hw = android.graphics.Bitmap.wrapHardwareBuffer(buffer, result.colorSpace)
+                                val soft = hw?.copy(android.graphics.Bitmap.Config.ARGB_8888, false)
+                                hw?.recycle()
+                                buffer.close()
+                                if (cont.isActive) cont.resumeWith(Result.success(soft))
+                            }
+
+                            override fun onFailure(errorCode: Int) {
+                                if (cont.isActive) cont.resumeWith(Result.success(null))
+                            }
+                        },
+                    )
+                }
+            }
+        }
+
         fun lockScreen(): Boolean {
             val s = instance?.get() ?: return false
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false

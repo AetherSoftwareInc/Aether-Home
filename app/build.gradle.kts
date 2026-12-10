@@ -23,6 +23,16 @@ val keystoreProps = Properties().apply {
     val f = rootProject.file("keystore.properties")
     if (f.exists()) f.inputStream().use { load(it) }
 }
+/**
+ * Optionaler Standard-Key für die SambaNova-Cloud-KI – NIE im Quellcode: kommt aus der Umgebungsvariable
+ * SAMBANOVA_API_KEY (z. B. GitHub-Secret) oder aus der lokalen, ignorierten Datei local.properties (sambanova.key).
+ * Die App übernimmt ihn beim ersten Start einmalig in ihren privaten Speicher; ändern lässt er sich in den Einstellungen.
+ */
+val sambaNovaDefaultKey: String = (System.getenv("SAMBANOVA_API_KEY")?.takeIf { it.isNotBlank() }
+    ?: Properties().apply {
+        val f = rootProject.file("local.properties")
+        if (f.exists()) f.inputStream().use { load(it) }
+    }.getProperty("sambanova.key").orEmpty()).trim().filter { it.isLetterOrDigit() || it == '-' || it == '_' }
 val hasReleaseKey = keystoreProps.getProperty("storeFile")?.let { rootProject.file(it).exists() } == true
 
 /** versionCode kommt vom Build-Server (fortlaufend), lokal aus gradle.properties bzw. Standardwert. */
@@ -59,6 +69,7 @@ android {
 
         // Auto-Update-Quelle (GitHub Releases) und Konnektor-Store-Quellen (die erste erreichbare gewinnt).
         buildConfigField("String", "UPDATE_REPO", "\"AetherSoftwareInc/Aether-Home\"")
+        buildConfigField("String", "SAMBANOVA_DEFAULT_KEY", "\"$sambaNovaDefaultKey\"")
         buildConfigField(
             "String[]", "STORE_INDEX_URLS",
             "new String[]{" +
@@ -352,6 +363,9 @@ dependencies {
     implementation(libs.tensorflow.lite)
     // Texterkennung für den Kamera-Konnektor („Was steht da?“) – Modell in der App, offline
     implementation(libs.mlkit.text.recognition)
+    // Offline-Bildanalyse (Fallback ohne Internet): gebündelte Modelle, je nur bei Bedarf geladen.
+    implementation(libs.mlkit.image.labeling)
+    implementation(libs.mlkit.barcode.scanning)
 
     // Lokale KI: MediaPipe LLM Inference (Modelle werden erst bei Bedarf heruntergeladen, laufen komplett auf dem Gerät).
     implementation(libs.mediapipe.tasks.genai)

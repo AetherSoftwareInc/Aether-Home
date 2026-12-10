@@ -39,6 +39,15 @@ class FileShare(private val context: Context) {
 
     private val shareDir get() = File(context.cacheDir, "share").apply { mkdirs() }
 
+    @Volatile private var recent: Pair<File, Long>? = null
+
+    /** Merkt sich das zuletzt von Aether erzeugte/gezeigte Bild („Schick das Bild an …“, „Analysiere das Bild“). */
+    fun setRecentImage(file: File) { recent = file to System.currentTimeMillis() }
+
+    /** Zuletzt erzeugtes/gezeigtes Bild, sofern noch vorhanden und nicht älter als [maxAgeMs]. */
+    fun recentImage(maxAgeMs: Long = 60 * 60_000L): File? =
+        recent?.takeIf { (f, t) -> f.exists() && System.currentTimeMillis() - t <= maxAgeMs }?.first
+
     /** Öffnet die Dateiauswahl (auch aus dem Hintergrund-Dashboard) und wartet höchstens 3 Minuten. */
     suspend fun pick(kind: FileKind): SharedFile? {
         val deferred = CompletableDeferred<Uri?>()

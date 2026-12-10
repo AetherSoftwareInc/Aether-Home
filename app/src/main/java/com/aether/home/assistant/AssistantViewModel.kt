@@ -85,6 +85,9 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
     private var lastUserResolved: String? = null
     private var lastInputAt = 0L
     private var lastReply = ""
+    @Volatile private var speakRepliesCache = true
+    /** Zuletzt gemeldete Ausweich-Ursache (Hinweis nur beim Wechsel, nicht bei jeder Antwort). */
+    private var lastFallbackNotice: String? = null
     @Volatile private var inConversation = false
     private var conversationTurns = 0
     private var awaitingRadio = false
@@ -102,6 +105,16 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
                 if (command != null) submit(command, fromVoice = true) else startVoiceInput()
             }
         }
+        // Bildanalyse: Sätze der Cloud-Antwort sofort vorlesen (Streaming-TTS), Filter wie bei der KI.
+        c.vision.speaker = { sentence ->
+            if (speakRepliesCache && c.moderation.checkAssistantOutput(sentence) !is ModerationVerdict.Blocked) {
+                _status.value = AssistantStatus.SPEAKING
+                c.voice.enqueue(sentence)
+            }
+        }
+        viewModelScope.launch { c.settings.settings.collect { speakRepliesCache = it.speakReplies } }
+        // Bild über das Teilen-Menü („Aether: Bild erklären“).
+        viewModelScope.launch { c.sharedImages.collect { q -> handleSharedImage(q) } }
         // Radio leiser, solange Aether zuhört, nachdenkt oder spricht.
         viewModelScope.launch { _status.collect { st -> c.radio.duck(st != AssistantStatus.IDLE) } }
         viewModelScope.launch {
@@ -206,7 +219,7 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
         }
         append(ChatMessage.Role.USER, clean)
         c.voice.stop()
-        c.llm.cancel()
+        c.llm.cancel(); c.cloud.cancel()
 
         job?.cancel()
         job = viewModelScope.launch {
@@ -262,7 +275,7 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
         // Fast-Path „Stopp“: sofort Ruhe (Sprachausgabe + Radio), ohne KI.
         if (FastPath.isStop(clean) && _pending.value == null && awaiting == null) {
             c.voice.stop()
-            c.llm.cancel()
+            c.llm.cancel(); c.cloud.cancel()
             if (c.radio.ui.value.playing) c.radio.stop()
             inConversation = false
             append(ChatMessage.Role.NOTICE, "Gestoppt.")
@@ -287,7 +300,7 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
             speak(q)
             return false
         }
-        val aiActive = c.ai.active() != null
+        val aiActive = c.ai.available()
         c.brain.known(resolved, aiAvailable = aiActive)?.let { reply(it); return false }
         if (aiActive && answerWithAi(clean, resolved)) return false
         reply(c.brain.reply(resolved, _messages.value))
@@ -327,10 +340,16 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
             throw e
         } catch (e: Exception) {
             removeMessage(msgId)
-            append(ChatMessage.Role.NOTICE, "Das KI-Modell konnte nicht antworten: ${e.message ?: "unbekannter Fehler"}. Prüfe Einstellungen → KI-Modell.")
+            append(ChatMessage.Role.NOTICE, "Das KI-Modell konnte nicht antworten: ${e.message ?: "unbekannter Fehler"}. Prüfe Einstellungen → KI.")
             return false
         }
         if (answer == null) { removeMessage(msgId); return false }
+        if (answer.fallbackReason != lastFallbackNotice) {
+            val reason = answer.fallbackReason
+            if (reason != null) append(ChatMessage.Role.NOTICE, "Lokale KI: $reason")
+            else if (lastFallbackNotice != null && answer.cloud) append(ChatMessage.Role.NOTICE, "Wieder mit SambaNova verbunden.")
+            lastFallbackNotice = answer.fallbackReason
+        }
 
         val command = answer.command
         if (command != null) {
@@ -352,6 +371,30 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
         lastReply = finalText
         if (_status.value == AssistantStatus.THINKING) _status.value = if (c.voice.speaking.value) AssistantStatus.SPEAKING else AssistantStatus.IDLE
         return true
+    }
+
+    /** Über das Teilen-Menü empfangenes Bild analysieren (SambaNova Vision, offline ML Kit). */
+    private suspend fun handleSharedImage(question: String) {
+        c.idle.onUserActivity()
+        val bmp = c.builtins.latestImage?.invoke() ?: return
+        append(ChatMessage.Role.USER, question.ifBlank { "Geteiltes Bild: Was ist darauf?" })
+        _status.value = AssistantStatus.THINKING
+        try {
+            val parsed = com.aether.home.core.vision.VisionRequests.parse(question.ifBlank { "Analysiere das Bild" })
+            val req = parsed.copy(source = com.aether.home.core.vision.VisionSource.LATEST, question = question)
+            val allowCloud = c.connectors.installed.value.firstOrNull { it.id == "aether.camera" }?.setting("vision_cloud") != "false"
+            val r = c.vision.analyze(bmp, req, brief = c.settings.current().detailLevel == com.aether.home.core.settings.DetailLevel.BRIEF, allowCloud = allowCloud)
+            c.proactive.showCard(com.aether.home.media.VisionService.card(r, req.mode))
+            if (r.streamed) {
+                append(ChatMessage.Role.AETHER, r.text)
+                lastReply = r.text
+                if (_status.value == AssistantStatus.THINKING) _status.value = AssistantStatus.IDLE
+            } else {
+                reply(r.text)
+            }
+        } finally {
+            bmp.recycle()
+        }
     }
 
     private suspend fun handleRadio(cmd: RadioCommand) {
@@ -475,7 +518,7 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
             is ActionResult.Done -> {
                 _messages.update { (it + ChatMessage(nextId++, ChatMessage.Role.AETHER, r.message, r.lines, r.images)).takeLast(MAX_HISTORY) }
                 (r.card ?: autoCard(p, r))?.let { c.proactive.showCard(it) }
-                speak(r.message + if (r.lines.isNotEmpty() && detail.ordinal >= 1) " " + r.lines.take(4).joinToString(". ") else "")
+                if (!r.spoken) speak(r.message + if (r.lines.isNotEmpty() && detail.ordinal >= 1) " " + r.lines.take(4).joinToString(". ") else "")
             }
             is ActionResult.Failed -> reply(r.message)
             is ActionResult.NeedsInput -> {
@@ -576,7 +619,7 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
         if (!followUp) { inConversation = false; conversationTurns = 0 }
         job?.cancel()
         c.voice.stop()
-        c.llm.cancel()
+        c.llm.cancel(); c.cloud.cancel()
         // Modell schon laden, während der Nutzer spricht – spart Sekunden bei der ersten Antwort.
         viewModelScope.launch { runCatching { c.ai.preload() } }
         job = viewModelScope.launch {
@@ -604,7 +647,7 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
         conversationTurns = 0
         job?.cancel()
         c.voice.stop()
-        c.llm.cancel()
+        c.llm.cancel(); c.cloud.cancel()
         _status.value = AssistantStatus.IDLE
     }
 

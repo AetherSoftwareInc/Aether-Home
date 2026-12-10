@@ -28,9 +28,25 @@ class AiAssistant(
     val llm: LocalLlm,
     private val settings: SettingsRepository,
     private val connectors: ConnectorRepository,
+    val cloud: CloudLlm,
 ) {
-    /** [streamed]: die Sätze wurden bereits über onSentence ausgegeben. */
-    data class Answer(val speech: String, val command: String?, val streamed: Boolean)
+    /**
+     * [streamed]: die Sätze wurden bereits über onSentence ausgegeben.
+     * [cloud]: Antwort kam von SambaNova; [fallbackReason]: warum lokal geantwortet wurde (null = regulär).
+     */
+    data class Answer(
+        val speech: String,
+        val command: String?,
+        val streamed: Boolean,
+        val cloud: Boolean = false,
+        val fallbackReason: String? = null,
+    )
+
+    /** Kann Aether überhaupt mit KI antworten (Cloud erreichbar ODER lokales Modell installiert)? */
+    suspend fun available(): Boolean {
+        val local = active() != null
+        return cloud.decide(localAvailable = local).route != com.aether.home.core.cloud.AiRoute.NONE
+    }
 
     /** Aktives, installiertes Modell – oder null (dann antwortet Aether ohne KI). */
     suspend fun active(): Pair<LocalModel, File>? {
@@ -50,19 +66,25 @@ class AiAssistant(
         return if (model.isGguf) t else t.copy(contextSize = model.maxTokens)
     }
 
+    /** Lokales Modell nur vorladen, wenn es gerade wirklich gebraucht wird (Cloud nicht verfügbar). */
     suspend fun preload() {
-        active()?.let { (m, f) -> llm.preload(m, f, tuning(m)) }
+        val a = active() ?: return
+        if (cloud.decide(localAvailable = true).cloud) return
+        llm.preload(a.first, a.second, tuning(a.first))
     }
 
-    private fun abilities(): List<String> {
+    private fun abilities(cloudModel: Boolean): List<String> {
         val base = listOf("Timer stellen", "Wecker stellen", "an etwas erinnern", "Dinge auf die Einkaufsliste setzen oder entfernen")
         val fromConnectors = connectors.installed.value
             .filter { it.state.enabled }
-            .flatMap { c -> c.manifest.actions.take(3).map { it.title } }
+            .flatMap { c -> c.manifest.actions.take(if (cloudModel) 6 else 3).map { it.title } }
             .distinct()
-            .take(10)
+            .take(if (cloudModel) 40 else 10)
         return base + fromConnectors
     }
+
+    private fun nowText(): String =
+        LocalDateTime.now().format(DateTimeFormatter.ofPattern("EEEE, d. MMMM yyyy, HH:mm 'Uhr'", Locale.GERMAN))
 
     /**
      * Beantwortet [input] mit Verlauf [history] (ohne die aktuelle Eingabe).
@@ -74,15 +96,79 @@ class AiAssistant(
         onText: (String) -> Unit,
         onSentence: (String) -> Unit,
     ): Answer? {
-        val (model, file) = active() ?: return null
+        val local = active()
+        val decision = cloud.decide(localAvailable = local != null)
+        if (decision.cloud) {
+            try {
+                return answerCloud(input, history, onText, onSentence)
+            } catch (e: CloudException) {
+                if (local == null) throw e
+                // nahtlos lokal weiter
+                return answerLocal(local, input, history, onText, onSentence)
+                    .copy(fallbackReason = "SambaNova nicht erreichbar (${com.aether.home.core.cloud.CloudErrors.describe(e.failure)}) – lokale KI")
+            }
+        }
+        if (local == null) return null
+        val reason = when (decision.reason) {
+            com.aether.home.core.cloud.RouteReason.DISABLED, com.aether.home.core.cloud.RouteReason.NO_KEY -> null
+            else -> decision.reason.text
+        }
+        return answerLocal(local, input, history, onText, onSentence).copy(fallbackReason = reason)
+    }
+
+    /** SambaNova: OpenAI-kompatible Nachrichten, Token-Streaming, Satz-für-Satz-Ausgabe. */
+    private suspend fun answerCloud(
+        input: String,
+        history: List<Turn>,
+        onText: (String) -> Unit,
+        onSentence: (String) -> Unit,
+    ): Answer {
         val s = settings.current()
-        val now = LocalDateTime.now().format(DateTimeFormatter.ofPattern("EEEE, d. MMMM yyyy, HH:mm 'Uhr'", Locale.GERMAN))
+        val brief = s.detailLevel == DetailLevel.BRIEF
+        val system = SystemPrompt.build(now = nowText(), place = s.placeName, brief = brief, commands = true, abilities = abilities(cloudModel = true))
+        val turns = HistoryWindow.fit(history + Turn(true, input), maxChars = 12_000)
+        val messages = buildList {
+            add(com.aether.home.core.cloud.CloudMessage("system", system))
+            turns.forEach { add(com.aether.home.core.cloud.CloudMessage(if (it.user) "user" else "assistant", it.text)) }
+        }
+        val stream = SentenceStream()
+        val text = StringBuilder()
+        var commandSeen = false
+        val maxTokens = when (s.detailLevel) {
+            DetailLevel.BRIEF -> 120
+            DetailLevel.BALANCED -> 260
+            else -> 600
+        }
+        val raw = cloud.stream(messages, maxTokens = maxTokens, temperature = if (brief) 0.4f else 0.6f) { piece ->
+            text.append(piece)
+            val partial = text.toString()
+            if (partial.trimStart().startsWith("<") || CommandExtractor.hasOpenTag(partial) || "<befehl" in partial.lowercase()) commandSeen = true
+            if (!commandSeen) {
+                onText(partial)
+                stream.feed(partial).forEach(onSentence)
+            }
+        }
+        val extracted = CommandExtractor.extract(raw)
+        if (!commandSeen) stream.finish(raw)?.let(onSentence)
+        return Answer(speech = extracted.speech, command = extracted.command, streamed = !commandSeen, cloud = true)
+    }
+
+    /** Lokales llama.cpp-Modell (Ausweichlösung bzw. Privatsphäre-/Lokal-Modus). */
+    private suspend fun answerLocal(
+        local: Pair<LocalModel, File>,
+        input: String,
+        history: List<Turn>,
+        onText: (String) -> Unit,
+        onSentence: (String) -> Unit,
+    ): Answer {
+        val (model, file) = local
+        val s = settings.current()
         val system = SystemPrompt.build(
-            now = now,
+            now = nowText(),
             place = s.placeName,
             brief = s.detailLevel == DetailLevel.BRIEF,
             commands = model.commands,
-            abilities = abilities(),
+            abilities = abilities(cloudModel = false),
         )
         val template = ChatTemplate.parse(s.aiTemplateOverride.ifBlank { model.template })
         val tuning = tuning(model)

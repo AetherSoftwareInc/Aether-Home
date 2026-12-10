@@ -189,7 +189,8 @@ fun AetherRoot(container: AppContainer) {
                             visible = answerCard != null && !presence.sleeping && !needsConsent,
                             enter = fadeIn(profile.motion(250)),
                             exit = fadeOut(profile.motion(250)),
-                            modifier = Modifier.align(androidx.compose.ui.Alignment.TopEnd).padding(top = 72.dp, end = 24.dp),
+                            modifier = if (answerCard?.kind == com.aether.home.core.cards.CardKind.IMAGE) Modifier.align(androidx.compose.ui.Alignment.Center).padding(24.dp)
+                            else Modifier.align(androidx.compose.ui.Alignment.TopEnd).padding(top = 72.dp, end = 24.dp),
                         ) {
                             answerCard?.let { card ->
                                 com.aether.home.ui.home.AnswerCardView(card, onDismiss = { container.proactive.dismissCard() }, onAction = { vm.onCardAction(it) })

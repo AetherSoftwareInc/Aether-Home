@@ -1,0 +1,200 @@
+{
+  "schemaVersion": 1,
+  "id": "aether.imagegen",
+  "name": "Bildgenerator",
+  "version": "1.0.0",
+  "versionCode": 1,
+  "category": "media",
+  "icon": "palette",
+  "author": "Aether Home",
+  "description": "Erstellt Bilder aus deinen Worten: „Erstelle ein Bild von einem Leuchtturm im Sturm“. Standardmäßig über Pollinations.ai – kostenlos, ohne Konto und ohne Rechenlast auf dem Gerät. Optional mit eigenem Hugging-Face-Token (FLUX.1-schnell). Das Bild erscheint groß auf dem Dashboard und lässt sich direkt per WhatsApp oder Messenger weiterschicken.",
+  "tags": [
+    "bild",
+    "bilder",
+    "generieren",
+    "erstellen",
+    "malen",
+    "zeichnen",
+    "ki",
+    "kunst",
+    "foto",
+    "pollinations",
+    "flux",
+    "hugging face",
+    "medien"
+  ],
+  "network": {
+    "allowedHosts": [
+      "image.pollinations.ai",
+      "router.huggingface.co",
+      "api.sambanova.ai"
+    ]
+  },
+  "settings": [
+    {
+      "key": "provider",
+      "label": "Dienst",
+      "type": "choice",
+      "default": "pollinations",
+      "options": [
+        {
+          "value": "pollinations",
+          "label": "Pollinations.ai (kostenlos, ohne Key)"
+        },
+        {
+          "value": "huggingface",
+          "label": "Hugging Face FLUX.1-schnell (eigener Token)"
+        }
+      ]
+    },
+    {
+      "key": "hf_token",
+      "label": "Hugging-Face-Token",
+      "type": "secret",
+      "default": "",
+      "description": "Nur für Hugging Face nötig (huggingface.co → Settings → Access Tokens, Rechte „Inference“). Bleibt im App-Speicher.",
+      "minLevel": 1
+    },
+    {
+      "key": "format",
+      "label": "Format",
+      "type": "choice",
+      "default": "landscape",
+      "options": [
+        {
+          "value": "landscape",
+          "label": "Quer (Dashboard)"
+        },
+        {
+          "value": "square",
+          "label": "Quadratisch"
+        },
+        {
+          "value": "portrait",
+          "label": "Hochformat"
+        }
+      ]
+    },
+    {
+      "key": "style",
+      "label": "Stil",
+      "type": "choice",
+      "default": "none",
+      "options": [
+        {
+          "value": "none",
+          "label": "Frei"
+        },
+        {
+          "value": "photo",
+          "label": "Fotorealistisch"
+        },
+        {
+          "value": "illustration",
+          "label": "Illustration"
+        },
+        {
+          "value": "painting",
+          "label": "Gemälde"
+        },
+        {
+          "value": "anime",
+          "label": "Anime"
+        },
+        {
+          "value": "3d",
+          "label": "3D"
+        }
+      ],
+      "minLevel": 1
+    },
+    {
+      "key": "enhance",
+      "label": "Prompt mit Cloud-KI verbessern",
+      "type": "boolean",
+      "default": "true",
+      "description": "Übersetzt deinen Wunsch per SambaNova in einen englischen Bild-Prompt (bessere Ergebnisse). Nur online und nicht im Lokal-Modus.",
+      "minLevel": 1
+    },
+    {
+      "key": "keep",
+      "label": "Gespeicherte Bilder",
+      "type": "choice",
+      "default": "12",
+      "options": [
+        {
+          "value": "6",
+          "label": "6"
+        },
+        {
+          "value": "12",
+          "label": "12"
+        },
+        {
+          "value": "24",
+          "label": "24"
+        }
+      ],
+      "description": "Ältere Bilder im App-Speicher werden automatisch gelöscht.",
+      "minLevel": 2
+    }
+  ],
+  "actions": [
+    {
+      "id": "generate",
+      "title": "Bild erstellen",
+      "icon": "palette",
+      "risk": "low",
+      "utterances": [
+        "(erstelle|erstell|generiere|generier|male|mal|zeichne) [mir] [bitte] ein (bild|gemälde|gemaelde|zeichnung|illustration|ki-bild) (von|mit|zu) {prompt}",
+        "(mach|mache) [mir] [bitte] ein (ki-bild|ki bild|gemälde|gemaelde|zeichnung|illustration) (von|mit|zu) {prompt}",
+        "(male|zeichne) [mir] [bitte] {prompt}",
+        "bild (von|mit) {prompt} (erstellen|generieren|malen)"
+      ],
+      "params": [
+        {
+          "name": "prompt",
+          "label": "Was soll zu sehen sein?",
+          "type": "text",
+          "required": true
+        }
+      ],
+      "handler": {
+        "type": "builtin",
+        "builtin": "image.generate"
+      }
+    },
+    {
+      "id": "again",
+      "title": "Noch eine Variante",
+      "icon": "refresh",
+      "risk": "low",
+      "utterances": [
+        "(noch|mach noch) eine variante",
+        "(mach|erstelle|generiere) [das bild] noch(mal| mal| einmal)",
+        "anderes bild [bitte]"
+      ],
+      "handler": {
+        "type": "builtin",
+        "builtin": "image.again"
+      }
+    },
+    {
+      "id": "show",
+      "title": "Letztes Bild zeigen",
+      "icon": "image",
+      "risk": "low",
+      "utterances": [
+        "zeig [mir] das (letzte|generierte) bild [nochmal|noch mal]",
+        "(zeig|zeige) [mir] [meine] (generierten|erstellten) bilder"
+      ],
+      "handler": {
+        "type": "builtin",
+        "builtin": "image.show"
+      }
+    }
+  ],
+  "changelog": [
+    "1.0.0: Erste Version – Pollinations.ai (ohne Key) und Hugging Face FLUX.1-schnell, Anzeige auf dem Dashboard, Weiterleiten per WhatsApp/Messenger"
+  ]
+}

@@ -239,6 +239,21 @@
             android:taskAffinity=""
             android:theme="@style/Theme.AetherHome.Picker" />
 
+        <!-- Teilen-Menü: „Aether: Bild erklären“ (SambaNova Vision bzw. offline ML Kit). -->
+        <activity
+            android:name=".media.ShareToAetherActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:label="@string/share_to_aether"
+            android:taskAffinity=""
+            android:theme="@style/Theme.AetherHome.Picker">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+        </activity>
+
         <!-- Teilen von Dateien aus dem App-privaten Speicher (nur cache/share und files/drop). -->
         <provider
             android:name="androidx.core.content.FileProvider"

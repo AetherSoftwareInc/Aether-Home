@@ -62,7 +62,7 @@ object FileRequests {
         }
         val source = when {
             Regex(" (aufnehmen|knipsen|jetzt ein foto|neues foto|mach ein foto) ").containsMatchIn(f) -> FileSource.CAMERA
-            Regex(" (letzte\\w*|neueste\\w*|aktuelle\\w*|gerade|eben|zuletzt|empfangen\\w*) ").containsMatchIn(f) -> FileSource.LATEST
+            Regex(" (letzte\\w*|neueste\\w*|aktuelle\\w*|gerade|eben|zuletzt|empfangen\\w*|generiert\\w*|erstellt\\w*|gemalt\\w*) ").containsMatchIn(f) -> FileSource.LATEST
             // „das Bild“ (bestimmter Artikel) = das zuletzt gesehene/empfangene; „ein Bild“ = auswählen
             kind == FileKind.IMAGE && Regex(" (das|dieses|dies) ").containsMatchIn(f) -> FileSource.LATEST
             else -> FileSource.PICK

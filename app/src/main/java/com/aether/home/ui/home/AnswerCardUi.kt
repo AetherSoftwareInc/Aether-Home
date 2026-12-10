@@ -30,6 +30,17 @@ import androidx.compose.material.icons.rounded.FilterDrama
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.WbSunny
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -61,15 +72,36 @@ fun CardKind.vector(): ImageVector = when (this) {
     CardKind.DROP -> Icons.Rounded.Download
     CardKind.ROUTINE -> Icons.Rounded.Bolt
     CardKind.INFO -> Icons.Rounded.Info
+    CardKind.IMAGE -> Icons.Rounded.Palette
+    CardKind.VISION -> Icons.Rounded.Visibility
+}
+
+/** Bild aus dem App-Speicher verkleinert laden (nur so groß wie nötig – RAM sparen). */
+@Composable
+private fun rememberCardImage(path: String?, maxEdge: Int): androidx.compose.ui.graphics.ImageBitmap? {
+    val image by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, path) {
+        value = if (path == null) null else withContext(Dispatchers.IO) {
+            runCatching {
+                val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                android.graphics.BitmapFactory.decodeFile(path, bounds)
+                var sample = 1
+                while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxEdge) sample *= 2
+                android.graphics.BitmapFactory.decodeFile(path, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
+            }.getOrNull()
+        }
+    }
+    return image
 }
 
 /** Große, gut lesbare Antwort-Karte (Echo-Show-Stil) – oben rechts über dem Dashboard. */
 @Composable
 fun AnswerCardView(card: AnswerCard, onDismiss: () -> Unit, onAction: (String) -> Unit, modifier: Modifier = Modifier) {
     val shape = RoundedCornerShape(28.dp)
+    val big = card.kind == CardKind.IMAGE && card.imagePath != null
+    val picture = rememberCardImage(card.imagePath, if (big) 1280 else 640)
     Column(
         modifier
-            .widthIn(min = 360.dp, max = 560.dp)
+            .widthIn(min = 360.dp, max = if (big) 880.dp else 560.dp)
             .background(AetherColors.SurfaceHigh.copy(alpha = 0.97f), shape)
             .border(1.dp, AetherColors.Accent.copy(alpha = 0.35f), shape)
             .clickable(onClick = onDismiss)
@@ -87,8 +119,25 @@ fun AnswerCardView(card: AnswerCard, onDismiss: () -> Unit, onAction: (String) -
             }
             IconButton(onClick = onDismiss) { Icon(Icons.Rounded.Close, contentDescription = "Schließen", tint = AetherColors.TextDim) }
         }
+        picture?.let { img ->
+            Image(
+                img,
+                contentDescription = card.headline.ifBlank { card.title },
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = if (big) 440.dp else 200.dp)
+                    .clip(RoundedCornerShape(18.dp)),
+            )
+        }
         card.lines.forEach { line ->
-            Text(line, style = MaterialTheme.typography.titleLarge, color = AetherColors.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(
+                line,
+                style = if (big) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleLarge,
+                color = if (big) AetherColors.TextDim else AetherColors.Text,
+                maxLines = if (card.kind == CardKind.VISION) 4 else 2,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
         if (card.actions.isNotEmpty()) {
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s), modifier = Modifier.padding(top = Spacing.xs)) {

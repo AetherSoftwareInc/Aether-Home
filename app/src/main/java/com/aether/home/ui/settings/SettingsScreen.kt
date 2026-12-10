@@ -94,7 +94,7 @@ private enum class SettingsSection(val label: String, val subtitle: String, val 
     CONTROL("Bedienung", "Umfang, Detailgrad, Automatisierung", Icons.Rounded.Tune),
     VOICE("Stimme", "Stimmpakete, Tempo, Vorlesen", Icons.Rounded.RecordVoiceOver),
     ASSISTANT("Wake-Word", "Aktivierungswort & Aussprache", Icons.Rounded.Mic),
-    AI("KI-Modell", "Lokale KI, Live-Gespräch, Kontext", Icons.Rounded.Psychology),
+    AI("KI", "SambaNova Cloud, lokale KI, Live-Gespräch, Kontext", Icons.Rounded.Psychology),
     DASHBOARD("Dashboard-Modus", "Dauer-Hören, Autostart, Startbildschirm", Icons.Rounded.Dashboard),
     ROUTINES("Routinen & Briefing", "Gute Nacht, Morgen-Update, Akku-Schutz", Icons.Rounded.Bolt),
     LINK("Intercom & Quick-Drop", "Zweites Gerät im WLAN koppeln", Icons.Rounded.Wifi),
@@ -163,7 +163,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpenLegal: () -> Unit, onOpenStore: () 
                         SettingsSection.ROUTINES -> RoutinesSection()
                         SettingsSection.LINK -> LinkSection()
                         SettingsSection.SYSTEM -> SystemSection()
-                        SettingsSection.AI -> AiSection()
+                        SettingsSection.AI -> { CloudAiSection(); AiSection() }
                         SettingsSection.VOICE -> VoiceSection()
                         SettingsSection.SCREENSAVER -> ScreensaverSection()
                         SettingsSection.CONTENT -> ContentSection()

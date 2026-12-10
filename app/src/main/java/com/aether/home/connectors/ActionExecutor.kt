@@ -32,6 +32,8 @@ sealed interface ActionResult {
         val lines: List<String> = emptyList(),
         /** Große Antwort-Karte fürs Dashboard (Wetter, Liste, ÖPNV …). */
         val card: com.aether.home.core.cards.AnswerCard? = null,
+        /** Wurde bereits Satz für Satz vorgelesen (Streaming) – nicht noch einmal sprechen. */
+        val spoken: Boolean = false,
     ) : ActionResult
     data class Failed(val message: String) : ActionResult
     /** Es fehlen Angaben (z. B. „An wen?“). [known] enthält die bereits erkannten Werte. */
