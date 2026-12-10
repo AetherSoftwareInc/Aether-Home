@@ -132,6 +132,8 @@ Implementiert ist das in `connectors/ToolsBuiltins.kt`:
 - Builtin `media.play_search` wird für „Spiele …“ aus dem Musik-Konnektor benutzt.
 - Manifeste: `store/connectors/spotify/manifest.json` (1.1.0, Aktionen `resume`, `play_playlist`, `play`) und `store/connectors/music/manifest.json` (1.1.0). Beide haben `minAppVersionCode` 123.
 
+**Beobachtung von Elisa:** Statt Spotify steuert Aether **YouTube Music** an. Das passt zur alten Musik-Aktion `play_search`: Sie schickt `MEDIA_PLAY_FROM_SEARCH` ohne Paket, wenn „Bevorzugte Musik-App“ leer ist, und Android nimmt dann die Standard-App, hier YouTube Music. Der neue Builtin `media.play_search` bevorzugt Spotify, wenn es installiert ist. Er greift aber erst, wenn das neue Musik-Manifest (1.1.0) auf dem Gerät aktiv ist. Schneller Workaround: In der App beim Konnektor „Musik-Player“ die bevorzugte App auf Spotify stellen.
+
 Wahrscheinliche Ursachen, bitte prüfen:
 - **Die neuen Manifeste sind noch nicht auf dem Standard-Branch.** Die App lädt online den alten Store-Index (Spotify 1.0.0, Musik 1.0.0). Bei der alten Musik-Aktion `play_search` öffnet ein Intent nur die App. Prüfen, welche Manifest-Version auf dem Gerät installiert ist: Konnektoren-Store in der App, oder `ConnectorRepository`.
 - „Spotify“ allein trifft vielleicht den App-Starter-Konnektor („öffne/starte Spotify“) statt `aether.spotify/resume`. Bei gleicher Trefferquote entscheidet im CommandMatcher (`core/connectors/CommandMatcher.kt`) die Zahl der festen Wörter.
