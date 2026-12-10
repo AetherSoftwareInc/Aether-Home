@@ -31,15 +31,17 @@ import com.aether.home.update.AppUpdater
 import com.aether.home.voice.tts.VoiceController
 import com.aether.home.voice.tts.VoicePackManager
 import com.aether.home.voice.wakeword.WakeWordController
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import com.aether.home.update.blocksInteraction
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /** Zentrale Objekt-Erzeugung (manuelle DI). Lebt so lange wie der App-Prozess. */
@@ -82,7 +84,12 @@ class AppContainer(app: Application) {
         camera = com.aether.home.media.CameraSnapshot(app), deviceMode = { currentDeviceMode },
     )
     val executor = ActionExecutor(app, connectors, http, contacts, builtins)
-    val updater = AppUpdater(app, http, connectivity, settings, appScope)
+    val updater = AppUpdater(app, http, connectivity, settings, appScope) {
+        if (settings.current().speakReplies) {
+            voice.say("Ich installiere jetzt das Update. Das kann drei bis fünf Minuten dauern. Schalte das Gerät in dieser Zeit bitte nicht aus.")
+            kotlinx.coroutines.withTimeoutOrNull(12_000) { voice.speaking.first { !it } }
+        }
+    }
 
     // ── Phase 1: Haushalt & Dauerbetrieb ──
     val household = HouseholdRepository(app, appScope)
@@ -197,6 +204,11 @@ class AppContainer(app: Application) {
         appScope.launch {
             connectors.init()
             connectors.startAutoUpdates()
+        }
+        appScope.launch {
+            combine(updater.state, updater.updatedLaunch) { update, intro ->
+                update.blocksInteraction || intro
+            }.distinctUntilChanged().collect(wakeWord::setUpdatingApp)
         }
         updater.startAutoCheck()
         // Anwesenheitserkennung folgt den Einstellungen des App-Starter-Konnektors.

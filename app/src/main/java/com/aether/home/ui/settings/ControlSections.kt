@@ -121,7 +121,7 @@ internal fun AppUpdateSection() {
                         is UpdateState.Downloading -> "Lädt Version ${st.manifest.versionName} …"
                         is UpdateState.ReadyToInstall -> "Version ${st.manifest.versionName} ist bereit zur Installation"
                         UpdateState.Finished -> "Fertig – Aether wurde aktualisiert."
-                        UpdateState.Installing -> "Installation läuft – bitte im Android-Dialog bestätigen"
+                        is UpdateState.Installing -> "Installation läuft – bitte im Android-Dialog bestätigen"
                         is UpdateState.NeedsInstallPermission -> "Bitte erlauben, dass Aether Updates installieren darf"
                         is UpdateState.Error -> st.message
                     },
@@ -145,7 +145,7 @@ internal fun AppUpdateSection() {
                     Button(onClick = { context.startActivity(c.updater.installPermissionIntent()) }) { Text("Erlauben") }
                     OutlinedButton(onClick = c.updater::install) { Text("Erneut versuchen") }
                 }
-                UpdateState.Checking, is UpdateState.Downloading, UpdateState.Installing -> Unit
+                UpdateState.Checking, is UpdateState.Downloading, is UpdateState.Installing -> Unit
                 else -> OutlinedButton(onClick = { c.appScope.launch { c.updater.check() } }) {
                     Icon(Icons.Rounded.Refresh, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Jetzt prüfen")
                 }

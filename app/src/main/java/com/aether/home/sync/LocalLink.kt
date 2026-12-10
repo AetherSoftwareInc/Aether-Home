@@ -316,7 +316,7 @@ class LocalLink(
         val r = postPlain(p, LinkProtocol.PATH_HELLO, ByteArray(0), 4_000) ?: return null
         if (r.first != 200) return null
         val info = runCatching { LinkProtocol.json.decodeFromString(LinkPing.serializer(), r.second) }.getOrNull() ?: return null
-        return p.copy(name = info.name, mode = info.mode, paired = false)
+        return p.copy(name = info.name, mode = info.mode.trim().uppercase(java.util.Locale.ROOT).ifEmpty { p.mode }, paired = false)
     }
 
     private suspend fun postPlain(p: LinkPeer, path: String, body: ByteArray, readTimeoutMs: Int): Pair<Int, String>? = withContext(Dispatchers.IO) {
@@ -606,6 +606,7 @@ class LocalLink(
         info.serviceName = "Aether ${deviceName.take(42)} $serviceSuffix"
         info.serviceType = LinkProtocol.SERVICE_TYPE
         info.port = listenPort
+        info.setAttribute("mode", deviceMode)
         val l = object : NsdManager.RegistrationListener {
             override fun onServiceRegistered(i: NsdServiceInfo) = Unit
             override fun onRegistrationFailed(i: NsdServiceInfo, e: Int) { _ui.update { it.copy(error = "Im Heimnetz nicht sichtbar (Fehler $e)") } }
@@ -653,7 +654,8 @@ class LocalLink(
                             .firstOrNull(LinkProtocol::isPrivateAddress) ?: return@withPermit
                         if (r.port == _ui.value.port && isOwnAddress(host)) return@withPermit
                         val name = r.serviceName.removePrefix("Aether ").ifBlank { host }
-                        found["$host:${r.port}"] = LinkPeer(name, host, r.port)
+                        val mode = r.attributes["mode"]?.decodeToString()?.trim()?.uppercase(java.util.Locale.ROOT).orEmpty()
+                        found["$host:${r.port}"] = LinkPeer(name, host, r.port, mode = mode)
                     }
                 }
             }
@@ -735,7 +737,7 @@ class LocalLink(
         val r = post(p, LinkProtocol.PATH_PING, emptyMap(), ByteArray(0), "application/json") ?: return null
         if (r.first != 200) return null
         val info = runCatching { LinkProtocol.json.decodeFromString(LinkPing.serializer(), r.second) }.getOrNull() ?: return null
-        return p.copy(name = info.name, mode = info.mode, settingsAllowed = info.settingsAllowed, drop2 = LinkProtocol.FEATURE_DROP2 in info.features)
+        return p.copy(name = info.name, mode = info.mode.trim().uppercase(java.util.Locale.ROOT).ifEmpty { p.mode }, settingsAllowed = info.settingsAllowed, drop2 = LinkProtocol.FEATURE_DROP2 in info.features)
     }
 
     // ─────────────────────────────── Client ───────────────────────────────

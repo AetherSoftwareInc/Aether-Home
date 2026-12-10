@@ -108,6 +108,11 @@ class WakeWordController(
     private val mainHandler = Handler(Looper.getMainLooper())
     private val mutex = Mutex()
     private val paused = MutableStateFlow(false)
+    private val updatingApp = MutableStateFlow(false)
+
+    fun setUpdatingApp(updating: Boolean) {
+        updatingApp.value = updating
+    }
     private val micGranted = MutableStateFlow(hasMicPermission())
 
     val profile: StateFlow<WakeWordProfile> = settings.settings
@@ -138,7 +143,9 @@ class WakeWordController(
         refreshPermission()
         try {
             combine(
-                settings.settings.map { it.wakeWordEnabled && !it.privacyMode }.distinctUntilChanged(),
+                combine(settings.settings, updatingApp) { config, updating ->
+                    config.wakeWordEnabled && !config.privacyMode && !updating
+                }.distinctUntilChanged(),
                 micGranted,
                 power.profile.map { it.wakeWordAlwaysOn }.distinctUntilChanged(),
                 paused,

@@ -82,7 +82,7 @@ jobs:
           cat > dist/update.json <<EOF
           {"versionCode": $VERSION_CODE, "versionName": "$VERSION_NAME", "apk": "$APK", "sha256": "$SHA",
            "sizeBytes": $SIZE, "minSdk": 26, "signing": "test",
-           "notes": ["Durchsuchbare Einstellungen", "Gruppiertes Schnellmenü", "Update-Fortschritt auf dem Dashboard"]}
+           "notes": ["Update-Suche per Sprache, Vollbild-Update und Startanimation", "Aether Fast Drop mit Geräteauswahl und PC-Unterstützung", "Helligkeit, Lautstärkestufen und Foto mit Hut per Sprache"]}
           EOF
           ls -la dist
           cat dist/update.json
@@ -91,6 +91,19 @@ jobs:
         with:
           name: aether-home-${{ env.VERSION_NAME }}
           path: dist/*
+
+      - name: Update-Signatur mit v0.9.35 abgleichen
+        if: github.event_name == 'push' && github.event.repository.default_branch == github.ref_name
+        run: |
+          set -o pipefail
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)
+          EXPECTED=fcc9614b3b6f265898ee8e81a57459cd37f4ba5868014f4b8e459b578941f5d5
+          ACTUAL=$("$APKSIGNER" verify --print-certs "dist/Aether-Home-$VERSION_NAME.apk" |
+            awk '/^Signer #1 certificate SHA-256 digest:/ { print $NF }')
+          if [ "$ACTUAL" != "$EXPECTED" ]; then
+            echo "::error::Diese APK kann v0.9.35 nicht aktualisieren. Den bisherigen Signaturschlüssel wiederherstellen."
+            exit 1
+          fi
 
       - name: GitHub-Release veröffentlichen
         if: github.event_name == 'push' && github.event.repository.default_branch == github.ref_name
@@ -104,6 +117,10 @@ jobs:
           - **Aether-Home-$VERSION_NAME.apk** – installierbar (mit Test-Schlüssel signiert). Diese Datei aufs Gerät laden und öffnen.
           - **aether-home-$VERSION_NAME-release-unsigned.apk** – unsignierte Release-Variante (zum späteren Signieren mit eigenem Schlüssel; so nicht installierbar).
           - **update.json** – Versionsinfo für den eingebauten Auto-Updater.
+
+          - Update-Suche per Sprache, Vollbild-Update mit Ansage und Startanimation.
+          - Aether Fast Drop mit Geräteauswahl für gekoppelte Displays, Handys und PCs.
+          - Sprachbefehle für Helligkeit, Lautstärkestufen und ein Foto mit Hut.
           EOF
           gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --title "Aether Home $VERSION_NAME" \
             --notes-file notes.md --target "$GITHUB_SHA" --latest

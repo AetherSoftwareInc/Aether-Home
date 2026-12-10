@@ -1,0 +1,36 @@
+package com.aether.home.core.tools
+
+import com.aether.home.core.connectors.StoreSearch
+
+object DeviceVoiceCommands {
+    private val brightness = Regex(
+        "(?:bitte )?(?:(?:dreh(?:e)?|stell(?:e)?|mach(?:e)?) )?(?:(?:die|den|das) )?" +
+            "(?:(?:bildschirm)?helligkeit|bildschirm|display) (?:etwas |ein bisschen )?" +
+            "(hoch|rauf|heller|runter|dunkler)(?: stellen| machen)?(?: bitte)?",
+    )
+    private val update = Regex(
+        "(?:bitte )?(?:such(?:e)? (?:nach )?(?:neuen |app )?updates?|" +
+            "(?:pruef(?:e)?|check(?:e)?) (?:auf |nach )?(?:neue |app )?updates?|" +
+            "(?:gibt es|ist ein) (?:ein neues |neue |ein )?updates?(?: verfuegbar)?|" +
+            "(?:update|updates) (?:suchen|pruefen))(?: bitte)?",
+    )
+    private val hatPhoto = Regex(
+        "(?:bitte )?(?:mach(?:e)?|nimm|knips(?:e)?) (?:ein foto|ein bild|ein selfie)" +
+            "(?: von mir)? und (?:setz(?:e)? mir (?:einen|nen) hut auf|" +
+            "mach(?:e)? (?:mir )?(?:einen|nen) hut (?:drauf|aufs bild))(?: bitte)?",
+    )
+
+    fun brightnessDelta(command: String): Int? =
+        when (brightness.matchEntire(command)?.groupValues?.get(1)) {
+            "hoch", "rauf", "heller" -> 5
+            "runter", "dunkler" -> -5
+            else -> null
+        }
+
+    fun checksForUpdates(command: String): Boolean = update.matches(command)
+
+    fun takesHatPhoto(command: String): Boolean = hatPhoto.matches(command)
+
+    fun normalize(input: String, wakeWord: String): String =
+        StoreSearch.fold(input).removePrefix(StoreSearch.fold(wakeWord) + " ")
+}

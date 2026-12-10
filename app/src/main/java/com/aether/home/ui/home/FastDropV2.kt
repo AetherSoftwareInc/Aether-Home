@@ -33,6 +33,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Folder
@@ -48,6 +49,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -92,19 +94,12 @@ fun FastDropV2Screen(onBack: (() -> Unit)?) {
     val ui by c.link.ui.collectAsStateWithLifecycle()
     val transfers by c.link.transfers.collectAsStateWithLifecycle()
     val inbox by c.link.inbox.collectAsStateWithLifecycle()
-    var target by remember { mutableStateOf<String?>(null) }
     var textDialog by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) { c.link.discover() }
     val paired = ui.peers.filter { it.paired }
     val unpaired = ui.peers.filter { !it.paired }
-    LaunchedEffect(paired.map { it.name }) { if (target == null || paired.none { it.name == target }) target = (paired.firstOrNull { it.mode == "STATIONARY" } ?: paired.firstOrNull())?.name }
-
-    fun send(items: List<Outgoing>) {
-        if (items.isEmpty()) return
-        if (paired.isEmpty()) { note = "Erst ein Gerät verbinden (oben antippen)."; return }
-        c.link.sendItems(target, items)
-    }
+    val send = fastDropSender { note = it }
     val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(20)) { uris ->
         send(uris.mapNotNull { c.fileShare.describe(it) }.map { Outgoing.FileItem(it) })
     }
@@ -125,9 +120,9 @@ fun FastDropV2Screen(onBack: (() -> Unit)?) {
 
         // Geräte
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            paired.forEach { p -> DeviceChip(p, selected = p.name == target, online = true) { target = p.name } }
+            paired.forEach { p -> DeviceChip(p) }
             unpaired.forEach { p ->
-                DeviceChip(p, selected = false, online = false) {
+                DeviceChip(p) {
                     val pin = (1000 + java.security.SecureRandom().nextInt(9000)).toString()
                     note = "Auf ${p.name} „Erlauben“ tippen – dort steht $pin."
                     scope.launch { note = c.link.connect(p, pin) }
@@ -225,23 +220,76 @@ fun FastDropV2Screen(onBack: (() -> Unit)?) {
 }
 
 @Composable
-private fun DeviceChip(peer: LinkPeer, selected: Boolean, online: Boolean, onClick: () -> Unit) {
-    val border = if (selected) AetherColors.Accent else AetherColors.Outline
+internal fun fastDropSender(onStatus: (String) -> Unit): (List<Outgoing>) -> Unit {
+    val link = LocalAppContainer.current.link
+    val ui by link.ui.collectAsStateWithLifecycle()
+    var pending by remember { mutableStateOf<List<Outgoing>?>(null) }
+
+    pending?.let { items ->
+        val peers = ui.peers.filter { it.paired }
+        AlertDialog(
+            onDismissRequest = { pending = null },
+            title = { Text("An welches Gerät senden?") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    if (peers.isEmpty()) Text("Gerade ist kein gekoppeltes Gerät erreichbar.")
+                    peers.forEach { peer ->
+                        ListItem(
+                            headlineContent = { Text(peer.name) },
+                            leadingContent = { Icon(peerIcon(peer), null) },
+                            modifier = Modifier.clickable {
+                                pending = null
+                                link.sendItems(peer.name, items)
+                                onStatus("Übertragung an ${peer.name} gestartet.")
+                            },
+                        )
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { pending = null }) { Text("Abbrechen") } },
+        )
+    }
+
+    return send@{ items ->
+        if (items.isEmpty()) return@send
+        val peers = link.ui.value.peers.filter { it.paired }
+        when (peers.size) {
+            0 -> onStatus("Kein gekoppeltes Gerät erreichbar. Öffne Fast Drop, um ein Gerät zu verbinden.")
+            1 -> {
+                val peer = peers.single()
+                link.sendItems(peer.name, items)
+                onStatus("Übertragung an ${peer.name} gestartet.")
+            }
+            else -> pending = items
+        }
+    }
+}
+
+private fun peerIcon(peer: LinkPeer): ImageVector = when (peer.mode) {
+    "STATIONARY" -> Icons.Rounded.Tv
+    "DESKTOP" -> Icons.Rounded.Computer
+    else -> Icons.Rounded.Smartphone
+}
+
+@Composable
+private fun DeviceChip(peer: LinkPeer, onConnect: (() -> Unit)? = null) {
+    val interaction = if (onConnect == null) Modifier else Modifier.clickable(onClick = onConnect)
     Column(
-        Modifier.width(132.dp).clip(RoundedCornerShape(20.dp))
-            .background(if (selected) Brush.verticalGradient(listOf(AetherColors.AccentDim, AetherColors.Surface)) else Brush.verticalGradient(listOf(AetherColors.Surface, AetherColors.Surface)))
-            .border(1.5.dp, border, RoundedCornerShape(20.dp)).clickable(onClick = onClick).padding(12.dp),
+        Modifier.width(132.dp).clip(RoundedCornerShape(20.dp)).background(AetherColors.Surface)
+            .border(1.5.dp, AetherColors.Outline, RoundedCornerShape(20.dp)).then(interaction).padding(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box {
-            Icon(if (peer.mode == "STATIONARY") Icons.Rounded.Tv else Icons.Rounded.Smartphone, null, Modifier.size(34.dp), tint = if (selected) AetherColors.Accent else AetherColors.Text)
-            Box(Modifier.align(Alignment.TopEnd).size(10.dp).clip(CircleShape).background(if (online) AetherColors.Ok else AetherColors.TextFaint))
+            Icon(peerIcon(peer), null, Modifier.size(34.dp), tint = AetherColors.Text)
+            Box(Modifier.align(Alignment.TopEnd).size(10.dp).clip(CircleShape)
+                .background(if (peer.paired) AetherColors.Ok else AetherColors.TextFaint))
         }
         Spacer(Modifier.height(6.dp))
         Text(peer.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
         Text(
-            if (!online) "Antippen zum Verbinden" else if (peer.drop2) "v2" else "v1",
-            style = MaterialTheme.typography.labelSmall, color = if (online) AetherColors.TextDim else AetherColors.Accent,
+            if (!peer.paired) "Antippen zum Verbinden" else if (peer.drop2) "v2" else "v1",
+            style = MaterialTheme.typography.labelSmall,
+            color = if (peer.paired) AetherColors.TextDim else AetherColors.Accent,
         )
     }
 }

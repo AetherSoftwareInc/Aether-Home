@@ -108,6 +108,11 @@ class SystemAccess(private val context: Context) {
         }.getOrDefault(false)
     }
 
+    fun adjustBrightness(deltaPercent: Int): Boolean {
+        val current = Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128)
+        return setBrightness((current * 100 + 127) / 255 + deltaPercent)
+    }
+
     fun setAutoBrightness(): Boolean {
         if (!Settings.System.canWrite(context)) return false
         return runCatching {

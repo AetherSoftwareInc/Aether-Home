@@ -125,7 +125,7 @@ class MediaControl(context: Context) {
         return true
     }
 
-    fun volume(direction: String): Boolean {
+    fun volume(direction: String, steps: Int = 1): Boolean {
         val dir = when (direction) {
             "up" -> AudioManager.ADJUST_RAISE
             "down" -> AudioManager.ADJUST_LOWER
@@ -134,7 +134,11 @@ class MediaControl(context: Context) {
         }
         if (audio.isVolumeFixed) return false
         return try {
-            audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, dir, AudioManager.FLAG_SHOW_UI)
+            val count = if (dir == AudioManager.ADJUST_RAISE || dir == AudioManager.ADJUST_LOWER) steps.coerceIn(1, 10) else 1
+            repeat(count) { index ->
+                val flags = if (index == count - 1) AudioManager.FLAG_SHOW_UI else 0
+                audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, dir, flags)
+            }
             true
         } catch (_: SecurityException) {
             false

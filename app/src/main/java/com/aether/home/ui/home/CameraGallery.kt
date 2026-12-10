@@ -67,6 +67,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.aether.home.sync.Outgoing
 import com.aether.home.ui.components.LocalAppContainer
 import com.aether.home.ui.theme.AetherColors
 import kotlinx.coroutines.Dispatchers
@@ -137,6 +138,8 @@ fun GalleryScreen(onBack: () -> Unit) {
     var open by remember { mutableStateOf<Uri?>(null) }
     var exportSource by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     var status by remember { mutableStateOf<String?>(null) }
+    val send = fastDropSender { status = it }
+    LaunchedEffect(Unit) { c.link.livePeers() }
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/*")) { destination ->
         val source = exportSource?.let(Uri::parse)
         exportSource = null
@@ -169,9 +172,9 @@ fun GalleryScreen(onBack: () -> Unit) {
                     export.launch(c.fileShare.describe(uri)?.name ?: "Aether-Bild.jpg")
                 }) { Text("Speichern unter …") }
                 TextButton(onClick = {
-                    scope.launch {
-                        status = c.fileShare.describe(uri)?.let { c.link.sendFile(it) } ?: "Bild nicht verfügbar."
-                    }
+                    val image = c.fileShare.describe(uri)
+                    if (image == null) status = "Bild nicht verfügbar."
+                    else send(listOf(Outgoing.FileItem(image)))
                 }) { Text("Per Fast Drop senden") }
             }
         } else if (photos.isEmpty()) {

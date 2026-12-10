@@ -36,6 +36,11 @@ import com.aether.home.core.media.RadioCommand
 import com.aether.home.core.media.RadioParser
 import com.aether.home.core.ai.FollowUpResolver
 import com.aether.home.core.routines.SystemStep
+import com.aether.home.core.tools.DeviceVoiceCommands
+import com.aether.home.update.UpdateState
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 enum class AssistantStatus { IDLE, LISTENING, THINKING, SPEAKING }
 
@@ -104,7 +109,13 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
 
     init {
         viewModelScope.launch {
+            c.updater.state.map { it is UpdateState.Downloading }.distinctUntilChanged().collect { downloading ->
+                if (downloading) endConversation()
+            }
+        }
+        viewModelScope.launch {
             c.wakeWord.events.collect { event ->
+                if (c.updater.interactionBlocked) return@collect
                 // Barge-In per Stimme: „Aether“ während Aether spricht unterbricht sofort (abschaltbar).
                 if (_status.value == AssistantStatus.SPEAKING && !c.settings.current().bargeInByVoice) return@collect
                 c.idle.onUserActivity() // beendet ggf. den Bildschirmschoner
@@ -237,6 +248,7 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
     private fun cleanExample(u: String) = u.replace(Regex("[\\[\\]()]"), "").replace(Regex("\\|[^ ]*"), "").replace(Regex("\\{(\\w+)\\}"), "…")
 
     fun submit(text: String, fromVoice: Boolean = false) {
+        if (c.updater.interactionBlocked) return
         val clean = text.trim().take(MAX_INPUT)
         if (clean.isEmpty()) return
 
@@ -276,10 +288,46 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
         lastInputAt = now
         lastUserResolved = resolved
 
-        val volume = com.aether.home.core.media.MediaVolumeCommand.parse(clean, c.wakeWord.profile.value.wakeWord)
+        val wakeWord = c.wakeWord.profile.value.wakeWord
+        val command = DeviceVoiceCommands.normalize(clean, wakeWord)
+        val volume = com.aether.home.core.media.MediaVolumeCommand.parseRequest(clean, wakeWord)
         if (volume != null) {
-            val changed = c.media.volume(volume.direction)
-            reply(if (changed) volume.feedback else "Die Medienlautstärke lässt sich gerade nicht ändern.", speak = false)
+            val changed = c.media.volume(volume.command.direction, volume.steps)
+            reply(if (changed) volume.command.feedback else "Die Medienlautstärke lässt sich gerade nicht ändern.", speak = false)
+            return false
+        }
+        DeviceVoiceCommands.brightnessDelta(command)?.let { delta ->
+            val changed = c.systemAccess.adjustBrightness(delta)
+            reply(
+                if (!changed) "Erlaube Aether in den Android-Einstellungen, Systemeinstellungen zu ändern."
+                else if (delta > 0) "Der Bildschirm ist heller." else "Der Bildschirm ist dunkler.",
+            )
+            return false
+        }
+        if (DeviceVoiceCommands.checksForUpdates(command)) {
+            val result = c.appScope.async { c.updater.check() }.await()
+            reply(when (result) {
+                is UpdateState.Available -> "Aether ${result.manifest.versionName} ist verfügbar. Du kannst es unter App-Updates herunterladen."
+                is UpdateState.UpToDate, UpdateState.Finished -> "Aether ist auf dem neuesten Stand."
+                is UpdateState.ReadyToInstall, is UpdateState.NeedsInstallPermission -> "Das Update wurde schon geladen. Öffne App-Updates, um es zu installieren."
+                is UpdateState.Error -> result.message
+                else -> "Eine Update-Prüfung läuft bereits."
+            })
+            return false
+        }
+        if (DeviceVoiceCommands.takesHatPhoto(command)) {
+            val camera = c.connectors.get("aether.camera")
+            val result = when {
+                settings.privacyMode || c.guestMode -> "In diesem Modus ist die Kamera gesperrt."
+                camera?.state?.enabled == false -> "Aktiviere zuerst den Kamera-Skill."
+                camera?.setting("save_photos") == "false" -> "Das Speichern von Fotos ist in den Kamera-Einstellungen ausgeschaltet."
+                !c.presence.hasCameraPermission() -> {
+                    _permission.value = PermissionRequest(Manifest.permission.CAMERA, "Für das Foto brauche ich die Kamera.", null)
+                    "Erlaube den Kamerazugriff und wiederhole danach den Fotobefehl."
+                }
+                else -> c.builtins.takePhotoWithHat(front = camera?.setting("camera") != "back")
+            }
+            reply(result)
             return false
         }
         if (com.aether.home.core.media.NowPlayingQuestion.matches(clean, c.wakeWord.profile.value.wakeWord)) {
@@ -714,6 +762,7 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
     }
 
     fun startVoiceInput(followUp: Boolean = false) {
+        if (c.updater.interactionBlocked) return
         if (!followUp) { inConversation = false; conversationTurns = 0 }
         job?.cancel()
         c.voice.stop()
@@ -753,6 +802,7 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
 
     /** Barge-In: Tippen während Aether spricht/nachdenkt → sofort still und wieder zuhören. */
     fun bargeIn() {
+        if (c.updater.interactionBlocked) return
         val st = _status.value
         if (st != AssistantStatus.SPEAKING && st != AssistantStatus.THINKING) return
         inConversation = true

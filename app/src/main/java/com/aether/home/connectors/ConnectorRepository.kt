@@ -118,6 +118,9 @@ class ConnectorRepository(
     private val _installed = MutableStateFlow<List<InstalledConnector>>(emptyList())
     val installed: StateFlow<List<InstalledConnector>> = _installed.asStateFlow()
 
+    private val _initialized = MutableStateFlow(false)
+    val initialized: StateFlow<Boolean> = _initialized.asStateFlow()
+
     private val _store = MutableStateFlow(StoreUi())
     val store: StateFlow<StoreUi> = _store.asStateFlow()
 
@@ -152,6 +155,7 @@ class ConnectorRepository(
                 if (bundled.versionCode > current.manifest.versionCode) installBundledLocked(id)
             }
             rebuild()
+            _initialized.value = true
         }
     }
 

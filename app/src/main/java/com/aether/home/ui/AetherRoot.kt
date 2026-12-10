@@ -1,5 +1,6 @@
 package com.aether.home.ui
 
+import com.aether.home.update.blocksInteraction
 import android.provider.Settings
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -74,6 +75,9 @@ fun AetherRoot(container: AppContainer) {
     val assistantStatus by vm.status.collectAsStateWithLifecycle()
     val chooserRequested by container.deviceMode.chooserRequested.collectAsStateWithLifecycle()
     val answerCard by container.proactive.card.collectAsStateWithLifecycle()
+    val appUpdate by container.updater.state.collectAsStateWithLifecycle()
+    val updatedLaunch by container.updater.updatedLaunch.collectAsStateWithLifecycle()
+    val updatingApp = appUpdate.blocksInteraction
 
     // Respektiert "Animationen entfernen" aus den Android-Bedienungshilfen.
     val context = LocalContext.current
@@ -93,7 +97,7 @@ fun AetherRoot(container: AppContainer) {
                 com.aether.home.core.ai.DeviceMode.MOBILE -> false
                 null -> profile.keepScreenOn
             }
-            KeepScreenOn((keepOn && !presence.sleeping) || ringing.isNotEmpty())
+            KeepScreenOn(updatingApp || updatedLaunch || (keepOn && !presence.sleeping) || ringing.isNotEmpty())
             if (inPip) {
                 // Bild-im-Bild: nur das Mini-Dashboard (Uhr, Wetter) – die gestartete App läuft im Vordergrund.
                 MiniDashboard()
@@ -302,7 +306,7 @@ fun AetherRoot(container: AppContainer) {
 
                         // Tap & Connect: ein anderes Gerät möchte sich verbinden.
                         val pair by container.link.pairPrompt.collectAsStateWithLifecycle()
-                        pair?.let { p ->
+                        pair?.takeUnless { updatingApp || updatedLaunch }?.let { p ->
                             androidx.compose.material3.AlertDialog(
                                 onDismissRequest = { container.link.answerPair(false) },
                                 title = { androidx.compose.material3.Text("„${p.name}“ möchte sich verbinden") },
@@ -316,6 +320,13 @@ fun AetherRoot(container: AppContainer) {
                             )
                         }
                     }
+                    if (updatingApp) com.aether.home.ui.home.AetherUpgradeDialog(appUpdate)
+                    else if (updatedLaunch) com.aether.home.ui.home.UpdatedLaunchDialog(
+                        container = container,
+                        settingsLoaded = settings != null,
+                        animationsEnabled = profile.animationsEnabled,
+                        onFinished = container.updater::finishUpdatedLaunch,
+                    )
                 }
             }
         }

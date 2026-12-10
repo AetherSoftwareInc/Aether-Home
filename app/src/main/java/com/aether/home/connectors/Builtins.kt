@@ -347,6 +347,22 @@ class Builtins(
         else ActionResult.Done("Da steht: $readable")
     }
 
+    suspend fun takePhotoWithHat(front: Boolean): String {
+        val photo = snapshotForSharing(front) ?: return "Die Kamera ist gerade nicht verfügbar."
+        try {
+            val edited = com.aether.home.media.addPhotoHat(photo)
+                ?: return "Ich konnte kein Gesicht erkennen. Schau gerade in die Kamera und versuch es noch einmal."
+            return try {
+                if (camera.saveToGallery(edited)) "Dein Foto mit Hut liegt in der Galerie unter Bilder/Aether."
+                else "Das Foto konnte nicht gespeichert werden."
+            } finally {
+                edited.recycle()
+            }
+        } finally {
+            photo.recycle()
+        }
+    }
+
     private suspend fun cameraPhoto(call: ActionCall): ActionResult {
         if (!hasCamera()) return ActionResult.NeedsPermission(Manifest.permission.CAMERA, "Für Fotos brauche ich die Kamera.")
         val bmp = snap(call) ?: return ActionResult.Failed("Die Kamera ist gerade nicht verfügbar.")

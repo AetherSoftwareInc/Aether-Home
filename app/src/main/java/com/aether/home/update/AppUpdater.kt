@@ -37,12 +37,15 @@ sealed interface UpdateState {
     data class Available(val manifest: ReleaseManifest, val url: String, val notes: String) : UpdateState
     data class Downloading(val manifest: ReleaseManifest, val progress: Float, val phase: String = "Wird heruntergeladen", val secondsLeft: Long? = null) : UpdateState
     data class ReadyToInstall(val manifest: ReleaseManifest, val file: File) : UpdateState
-    data object Installing : UpdateState
+    data class Installing(val manifest: ReleaseManifest) : UpdateState
     data object Finished : UpdateState
     /** Android verlangt die Freigabe „Unbekannte Apps installieren“ für Aether. */
     data class NeedsInstallPermission(val manifest: ReleaseManifest, val file: File) : UpdateState
     data class Error(val message: String) : UpdateState
 }
+
+val UpdateState.blocksInteraction: Boolean
+    get() = this is UpdateState.Downloading || this is UpdateState.Installing
 
 /**
  * AUTO-UPDATE der Haupt-App über GitHub Releases.
@@ -57,19 +60,42 @@ class AppUpdater(
     private val connectivity: ConnectivityMonitor,
     private val settings: SettingsRepository,
     private val scope: CoroutineScope,
+    private val announceInstall: suspend () -> Unit,
 ) {
     private val _state = MutableStateFlow<UpdateState>(UpdateState.Idle)
     val state: StateFlow<UpdateState> = _state.asStateFlow()
 
     private val dir = File(context.cacheDir, "updates")
 
+    private val launchPreferences = context.getSharedPreferences("app_update_launch", Context.MODE_PRIVATE)
+    private val _updatedLaunch = MutableStateFlow(needsUpdatedLaunch())
+    val updatedLaunch: StateFlow<Boolean> = _updatedLaunch.asStateFlow()
+    val interactionBlocked: Boolean get() = state.value.blocksInteraction || updatedLaunch.value
+
+    private fun needsUpdatedLaunch(): Boolean {
+        val installed = BuildConfig.VERSION_CODE
+        val shown = launchPreferences.getInt("version", 0)
+        if (shown != 0) return installed > shown
+        @Suppress("DEPRECATION")
+        val info = context.packageManager.getPackageInfo(context.packageName, 0)
+        if (info.lastUpdateTime > info.firstInstallTime) return true
+        launchPreferences.edit().putInt("version", installed).apply()
+        return false
+    }
+
+    fun finishUpdatedLaunch() {
+        launchPreferences.edit().putInt("version", BuildConfig.VERSION_CODE).apply()
+        _updatedLaunch.value = false
+    }
+
     val installedVersion: String get() = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
 
     suspend fun check(): UpdateState {
-        if (!connectivity.currentlyOnline()) return UpdateState.Error("Offline – Update-Prüfung später").also { _state.value = it }
         val previous = _state.value
-        if (previous is UpdateState.Downloading || previous is UpdateState.Installing || previous is UpdateState.Checking ||
+        if (previous.blocksInteraction || previous is UpdateState.Checking ||
+            previous is UpdateState.ReadyToInstall || previous is UpdateState.NeedsInstallPermission ||
             !_state.compareAndSet(previous, UpdateState.Checking)) return _state.value
+        if (!connectivity.currentlyOnline()) return UpdateState.Error("Offline – Update-Prüfung später").also { _state.value = it }
         val api = "https://api.github.com/repos/${BuildConfig.UPDATE_REPO}/releases/latest"
         val result = when (val r = http.getText(api, timeoutMs = 10_000, headers = mapOf("Accept" to "application/vnd.github+json"))) {
             is NetResult.Err -> UpdateState.Error(if (r.detail?.contains("404") == true) "Noch keine Veröffentlichung vorhanden" else "Update-Server: ${r.error.userMessage()}")
@@ -167,15 +193,17 @@ class AppUpdater(
             _state.value = UpdateState.NeedsInstallPermission(manifest, file)
             return
         }
-        _state.value = UpdateState.Installing
+        if (!_state.compareAndSet(s, UpdateState.Installing(manifest))) return
         scope.launch(Dispatchers.IO) {
+            var sessionId: Int? = null
+            val installer = context.packageManager.packageInstaller
             try {
-                val installer = context.packageManager.packageInstaller
+                announceInstall()
                 val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
                     setAppPackageName(context.packageName)
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED)
                 }
-                val id = installer.createSession(params)
+                val id = installer.createSession(params).also { sessionId = it }
                 installer.openSession(id).use { session ->
                     session.openWrite("aether.apk", 0, file.length()).use { out ->
                         file.inputStream().use { it.copyTo(out) }
@@ -186,6 +214,7 @@ class AppUpdater(
                     session.commit(pi.intentSender)
                 }
             } catch (e: Exception) {
+                sessionId?.let { runCatching { installer.abandonSession(it) } }
                 _state.value = UpdateState.Error("Installation fehlgeschlagen: ${e.message}")
             }
         }
@@ -239,13 +268,15 @@ class AppUpdater(
 class InstallResultReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
+        val app = context.applicationContext as? AetherApp ?: return
         if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
             @Suppress("DEPRECATION")
             val confirm = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java) else intent.getParcelableExtra(Intent.EXTRA_INTENT)
-            confirm?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)?.let { runCatching { context.startActivity(it) } }
+            if (confirm == null || runCatching { context.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isFailure) {
+                app.container.updater.onInstallResult(PackageInstaller.STATUS_FAILURE, "Android-Bestätigung konnte nicht geöffnet werden")
+            }
             return
         }
-        val app = context.applicationContext as? AetherApp ?: return
         app.container.updater.onInstallResult(status, intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE))
     }
 }

@@ -88,7 +88,7 @@ fun OnboardingScreen(isRevisit: Boolean, onAccept: () -> Unit, onClose: () -> Un
                     style = MaterialTheme.typography.titleLarge,
                 )
                 Spacer(Modifier.height(16.dp))
-                Highlight(Icons.Rounded.Shield, "Kein Tracking, keine Werbung, kein Konto.")
+                Highlight(Icons.Rounded.Shield, "Kein Tracking, keine Werbung. Ein Konto ist freiwillig.")
                 Highlight(Icons.Rounded.VerifiedUser, "Eingaben werden lokal auf Beleidigung, Hass & Spam geprüft.")
                 Highlight(Icons.Rounded.Mic, "Mikrofon & Standort nur nach deiner Freigabe.")
             }
