@@ -100,6 +100,8 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             // Ohne eigenen Schlüssel bewusst UNSIGNIERT (kein zufälliger Debug-Schlüssel in Release-Builds).
             signingConfig = if (hasReleaseKey) signingConfigs.getByName("aether") else null
+            // Der SambaNova-Standard-Key ist nur für lokale Testbuilds gedacht: nie in eine Release-APK.
+            buildConfigField("String", "SAMBANOVA_DEFAULT_KEY", "\"\"")
         }
     }
 
