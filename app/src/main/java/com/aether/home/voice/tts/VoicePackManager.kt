@@ -97,7 +97,8 @@ class VoicePackManager(
         if (pack.sizeBytes > 0 && free < pack.sizeBytes * 3) {
             return fail(pack, "Zu wenig Speicher frei (benötigt ca. ${pack.sizeBytes * 3 / 1_000_000} MB)")
         }
-        val ok = if (pack.archiveUrl != null) installArchive(pack, pack.archiveUrl) else installFiles(pack)
+        val archive = pack.archiveUrl
+        val ok = if (archive != null) installArchive(pack, archive) else installFiles(pack)
         if (ok) {
             setState(pack, PackState.Installed)
             _installGeneration.update { it + 1 }

@@ -183,7 +183,7 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
     fun cancelPending() {
         if (_pending.value == null) return
         _pending.value = null
-        reply("Okay, abgebrochen.")
+        viewModelScope.launch { reply("Okay, abgebrochen.") }
     }
 
     private suspend fun run(p: PendingAction) {
