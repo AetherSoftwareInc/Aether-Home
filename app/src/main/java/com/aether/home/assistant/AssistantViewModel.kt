@@ -130,6 +130,11 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
                         )
                     }
                     is ConnectorEvent.Installed -> if (proactivity == Proactivity.PROACTIVE) append(ChatMessage.Role.NOTICE, "„${e.name}“ ist installiert und einsatzbereit.")
+                    is ConnectorEvent.InstalledMany -> if (proactivity != Proactivity.RESERVED) append(
+                        ChatMessage.Role.NOTICE,
+                        if (e.names.size == 1) "„${e.names[0]}“ ist installiert und einsatzbereit."
+                        else "${e.names.size} Konnektoren installiert: ${e.names.joinToString(", ")}.",
+                    )
                     is ConnectorEvent.Failed -> append(ChatMessage.Role.NOTICE, "„${e.name}“: ${e.reason}")
                 }
             }

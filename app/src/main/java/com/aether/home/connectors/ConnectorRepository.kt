@@ -85,6 +85,7 @@ data class StoreUi(
 sealed interface ConnectorEvent {
     data class Updated(val name: String, val version: String, val summary: String, val newActions: List<ConnectorAction>) : ConnectorEvent
     data class Installed(val name: String) : ConnectorEvent
+    data class InstalledMany(val names: List<String>) : ConnectorEvent
     data class Failed(val name: String, val reason: String) : ConnectorEvent
 }
 
@@ -265,11 +266,11 @@ class ConnectorRepository(
 
     // ───────────────────── Installieren / Aktualisieren ─────────────────────
 
-    suspend fun install(id: String): String? = busy(id) {
+    suspend fun install(id: String, silent: Boolean = false): String? = busy(id) {
         val item = _store.value.items.firstOrNull { it.entry.id == id } ?: return@busy "Unbekannter Konnektor"
         try {
             val manifest = fetchManifest(item.entry)
-            mutex.withLock { withContext(Dispatchers.IO) { saveLocked(manifest, isUpdate = get(id) != null) } }
+            mutex.withLock { withContext(Dispatchers.IO) { saveLocked(manifest, isUpdate = get(id) != null, silent = silent) } }
             null
         } catch (e: Exception) {
             _events.tryEmit(ConnectorEvent.Failed(item.entry.name, e.message ?: "Fehler"))
@@ -335,6 +336,26 @@ class ConnectorRepository(
             writeStates()
             rebuild()
         }
+    }
+
+    /**
+     * Installiert mehrere Konnektoren nacheinander (z. B. „Alle installieren“ oder eine Auswahl).
+     * Statt vieler Einzelmeldungen gibt es eine Sammelmeldung. Rückgabe: Anzahl erfolgreich installiert.
+     */
+    suspend fun installMany(ids: Collection<String>): Int {
+        val todo = ids.filter { id -> _store.value.items.any { it.entry.id == id && (it.installed == null || it.updateAvailable) } }
+        _store.update { it.copy(busy = it.busy + todo) }
+        val done = mutableListOf<String>()
+        try {
+            for (id in todo) {
+                if (install(id, silent = true) == null) get(id)?.let { done += it.manifest.name }
+                _store.update { it.copy(busy = it.busy - id) }
+            }
+        } finally {
+            _store.update { it.copy(busy = it.busy - todo.toSet()) }
+        }
+        if (done.isNotEmpty()) _events.tryEmit(ConnectorEvent.InstalledMany(done))
+        return done.size
     }
 
     /** Prüft den Katalog und aktualisiert alle installierten Konnektoren mit neuer Version. */

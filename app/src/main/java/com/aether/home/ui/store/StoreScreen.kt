@@ -32,7 +32,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.CheckBox
+import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Delete
@@ -129,6 +132,17 @@ fun StoreScreen(initialConnectorId: String?, onBack: () -> Unit) {
         c.connectors.search(query, cat).filter { filter != Filter.Installed || it.installed != null }
     }
     val selected = store.items.firstOrNull { it.entry.id == selectedId }
+    // Mehrfachauswahl: „Auswählen“ → Karten antippen → „X installieren“
+    var selecting by rememberSaveable { mutableStateOf(false) }
+    val picked = remember { mutableStateMapOf<String, Boolean>() }
+    val installable = results.filter { it.installed == null || it.updateAvailable }
+    val pickedIds = picked.filterValues { it }.keys.filter { id -> installable.any { it.entry.id == id } }
+    val batchBusy = store.busy.isNotEmpty()
+    fun installIds(ids: Collection<String>) {
+        c.appScope.launch { c.connectors.installMany(ids) }
+        picked.clear()
+        selecting = false
+    }
 
     Row(Modifier.fillMaxSize().padding(Spacing.l)) {
         // ── Navigation ──
@@ -177,16 +191,46 @@ fun StoreScreen(initialConnectorId: String?, onBack: () -> Unit) {
 
         // ── Ergebnisse ──
         Column(Modifier.weight(1f).fillMaxHeight()) {
-            Text(
-                when {
-                    query.isNotBlank() -> "${results.size} Treffer für „$query“"
-                    filter is Filter.Category -> (filter as Filter.Category).c.label
-                    filter == Filter.Installed -> "Installierte Konnektoren"
-                    else -> "Alle Konnektoren"
-                },
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.padding(bottom = Spacing.m, top = 6.dp),
-            )
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = Spacing.m)) {
+                Text(
+                    when {
+                        selecting -> "${pickedIds.size} ausgewählt"
+                        query.isNotBlank() -> "${results.size} Treffer für „$query“"
+                        filter is Filter.Category -> (filter as Filter.Category).c.label
+                        filter == Filter.Installed -> "Installierte Konnektoren"
+                        else -> "Alle Konnektoren"
+                    },
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.weight(1f).padding(top = 6.dp),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (selecting) {
+                    TextButton(onClick = {
+                        val all = installable.all { picked[it.entry.id] == true }
+                        installable.forEach { picked[it.entry.id] = !all }
+                    }) { Text(if (installable.isNotEmpty() && installable.all { picked[it.entry.id] == true }) "Keine" else "Alle wählen") }
+                    TextButton(onClick = { selecting = false; picked.clear() }) { Text("Abbrechen") }
+                    Button(enabled = pickedIds.isNotEmpty() && !batchBusy, onClick = { installIds(pickedIds) }) {
+                        Icon(Icons.Rounded.Download, null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("${pickedIds.size} installieren")
+                    }
+                } else if (installable.isNotEmpty()) {
+                    OutlinedButton(enabled = !batchBusy, onClick = { selecting = true }) {
+                        Icon(Icons.Rounded.Checklist, null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Auswählen")
+                    }
+                    Spacer(Modifier.width(Spacing.s))
+                    Button(enabled = !batchBusy, onClick = { installIds(installable.map { it.entry.id }) }) {
+                        if (batchBusy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = AetherColors.Background)
+                        else Icon(Icons.Rounded.Download, null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (installable.size == results.size) "Alle installieren (${installable.size})" else "Restliche installieren (${installable.size})")
+                    }
+                }
+            }
             if (results.isEmpty()) {
                 NoteRow("Nichts gefunden. Probiere einen anderen Begriff oder eine Kategorie.", Icons.Rounded.Info)
             }
@@ -197,7 +241,17 @@ fun StoreScreen(initialConnectorId: String?, onBack: () -> Unit) {
                 modifier = Modifier.fillMaxSize(),
             ) {
                 items(results, key = { it.entry.id }) { item ->
-                    ConnectorCard(item, selected = item.entry.id == selectedId, busy = item.entry.id in store.busy) { selectedId = item.entry.id }
+                    val canPick = item.installed == null || item.updateAvailable
+                    ConnectorCard(
+                        item,
+                        selected = if (selecting) picked[item.entry.id] == true else item.entry.id == selectedId,
+                        busy = item.entry.id in store.busy,
+                        pick = if (selecting) (if (canPick) picked[item.entry.id] == true else null) else null,
+                        selecting = selecting,
+                    ) {
+                        if (selecting) { if (canPick) picked[item.entry.id] = picked[item.entry.id] != true }
+                        else selectedId = item.entry.id
+                    }
                 }
             }
         }
@@ -229,7 +283,7 @@ private fun NavItem(label: String, icon: androidx.compose.ui.graphics.vector.Ima
 }
 
 @Composable
-private fun ConnectorCard(item: StoreItem, selected: Boolean, busy: Boolean, onClick: () -> Unit) {
+private fun ConnectorCard(item: StoreItem, selected: Boolean, busy: Boolean, pick: Boolean? = null, selecting: Boolean = false, onClick: () -> Unit) {
     val installed = item.installed
     AetherCard(onClick = onClick, highlighted = selected, modifier = Modifier.fillMaxWidth().height(168.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -240,6 +294,11 @@ private fun ConnectorCard(item: StoreItem, selected: Boolean, busy: Boolean, onC
                 Text("${ConnectorCategory.fromId(item.entry.category).label} · v${item.entry.version}", style = MaterialTheme.typography.labelMedium, color = AetherColors.TextFaint)
             }
             if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+            else if (selecting) Icon(
+                when (pick) { true -> Icons.Rounded.CheckBox; false -> Icons.Rounded.CheckBoxOutlineBlank; null -> Icons.Rounded.CheckCircle },
+                contentDescription = when (pick) { true -> "Ausgewählt"; false -> "Nicht ausgewählt"; null -> "Bereits installiert" },
+                tint = when (pick) { true -> AetherColors.Accent; false -> AetherColors.TextDim; null -> AetherColors.Ok },
+            )
         }
         Text(item.entry.description, style = MaterialTheme.typography.bodySmall, color = AetherColors.TextDim, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
