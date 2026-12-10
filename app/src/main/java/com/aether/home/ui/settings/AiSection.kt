@@ -76,10 +76,12 @@ internal fun AiSection() {
                 "Timer, Wecker, Listen und Konnektoren funktionieren auch ohne Modell.",
             style = MaterialTheme.typography.bodyMedium, color = AetherColors.TextDim,
         )
+        val hw = com.aether.home.ai.Hardware.info(c.appContext)
         NoteRow(
-            "Gerät: %.1f GB Arbeitsspeicher · %d MB frei · Empfehlung: %s".format(ramGb, c.models.freeStorageMb(), recommended?.name ?: "–"),
+            "Gerät: %.1f GB echter Arbeitsspeicher · %d Kerne · %d MB frei · Empfehlung: %s".format(ramGb, hw.cpuCores, c.models.freeStorageMb(), recommended?.name ?: "–"),
             Icons.Rounded.Memory,
         )
+        com.aether.home.ai.LlamaNative.unavailableReason?.let { NoteRow(it, Icons.Rounded.WarningAmber, AetherColors.Warn) }
         val statusText = when (val st = llmStatus) {
             LlmStatus.Off -> if (s.aiModelId.isBlank()) "Kein Modell aktiv" else "Bereit (wird bei der ersten Frage geladen)"
             LlmStatus.Loading -> "Modell wird geladen …"
@@ -107,10 +109,38 @@ internal fun AiSection() {
         )
     }
 
+    // ── Leistung: automatisch nach Gerät, manuell überschreibbar ──
+    run {
+        val hw = com.aether.home.ai.Hardware.info(c.appContext)
+        val active = c.models.byId(s.aiModelId)
+        val tier = active?.modelTier ?: com.aether.home.core.ai.DeviceProfile.recommendedTier(hw)
+        val auto = com.aether.home.core.ai.DeviceProfile.tuning(hw, tier, brief = false)
+        AetherCard(title = "Leistung", icon = Icons.Rounded.Memory) {
+            com.aether.home.core.ai.DeviceProfile.tierWarning(hw, tier)?.let { NoteRow(it, Icons.Rounded.WarningAmber, AetherColors.Warn) }
+            LevelSelector(
+                com.aether.home.core.ai.DeviceProfile.contextChoices, s.aiContextSize,
+                { if (it == 0) "Auto (${auto.contextSize})" else "$it" },
+                { v -> c.appScope.launch { c.settings.setAiContextSize(v); c.llm.unloadNow() } },
+                description = { "Kontextgröße: wie viel Gesprächsverlauf die KI sieht. Größer = mehr Arbeitsspeicher." },
+            )
+            LevelSelector(
+                listOf(0) + (1..hw.cpuCores.coerceAtMost(8)).toList(), s.aiThreads,
+                { if (it == 0) "Auto (${auto.threads})" else "$it" },
+                { v -> c.appScope.launch { c.settings.setAiThreads(v); c.llm.unloadNow() } },
+                description = { "CPU-Threads: mehr ist nicht immer schneller – die kleinen Kerne bremsen die großen." },
+            )
+            NoteRow(
+                "Antworten sind auf ca. ${auto.maxResponseTokens} Tokens begrenzt (kurz wie ein Sprachassistent). Das Modell wird per mmap ohne mlock geladen " +
+                    "und bleibt so im echten Arbeitsspeicher, statt über „RAM Plus“ ausgelagert zu werden.",
+                Icons.Rounded.Info,
+            )
+        }
+    }
+
     AetherCard(title = "Eigenes Modell importieren", icon = Icons.Rounded.UploadFile) {
         Text(
-            "Unterstützt werden MediaPipe-Modelle (.task). Beispiel: „Gemma 3 1B“ (gemma3-1b-it-int4.task) – nach Zustimmung zur Gemma-Lizenz " +
-                "bei Hugging Face oder Kaggle herunterladen und hier auswählen. Gemma spricht sehr gutes Deutsch.",
+            "Unterstützt werden GGUF-Modelle für llama.cpp (empfohlen: Q4_K_M), z. B. andere Instruct-Modelle von Hugging Face. " +
+                "Die Datei wird in den privaten App-Speicher kopiert; das Original kannst du danach löschen. Alte MediaPipe-Modelle (.task) laufen weiter.",
             style = MaterialTheme.typography.bodySmall, color = AetherColors.TextDim,
         )
         OutlinedButton(onClick = { importer.launch(arrayOf("*/*")) }) { Text("Datei auswählen") }

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -69,7 +70,12 @@ fun SleepOverlay(onWake: () -> Unit) {
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onWake),
         contentAlignment = Alignment.Center,
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // OLED-Schutz: Uhr wandert jede Minute ein Stück, damit nichts einbrennt.
+        val shift = now.minute % 8
+        Column(
+            Modifier.offset(x = ((shift % 4) * 24 - 36).dp, y = ((shift / 4) * 40 - 20).dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             Text(now.format(DateTimeFormatter.ofPattern("HH:mm")), style = MaterialTheme.typography.displayMedium, color = AetherColors.TextFaint.copy(alpha = 0.55f))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.Bedtime, null, tint = AetherColors.TextFaint.copy(alpha = 0.5f), modifier = Modifier.size(16.dp))

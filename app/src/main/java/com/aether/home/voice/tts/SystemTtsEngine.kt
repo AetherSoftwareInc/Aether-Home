@@ -57,6 +57,15 @@ class SystemTtsEngine(context: Context) : VoiceEngine {
             }
         }
         val ok = withTimeoutOrNull(5_000) { deferred.await() } ?: false
+        // Ausgabe als Assistent/Sprache: läuft über den Medienweg (A2DP-Box in voller Qualität, nie Freisprech-SCO).
+        if (ok) runCatching {
+            tts?.setAudioAttributes(
+                android.media.AudioAttributes.Builder()
+                    .setUsage(android.media.AudioAttributes.USAGE_ASSISTANT)
+                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build(),
+            )
+        }
         if (ok && !voiceSelected) {
             selectVoice()
             voiceSelected = true

@@ -35,10 +35,11 @@ sealed interface ModelState {
 }
 
 /**
- * Lokale Sprachmodelle (MediaPipe-.task): Katalog (eingebaut + online aktualisierbar unter store/models.json),
+ * Lokale Sprachmodelle (GGUF für llama.cpp; .task für MediaPipe-Altmodelle): Katalog (eingebaut + online aktualisierbar unter store/models.json),
  * fortsetzbarer Download (bricht er ab, geht es beim nächsten Mal an derselben Stelle weiter),
  * Import einer eigenen Datei (z. B. Gemma nach Lizenz-Zustimmung) und Empfehlung nach Arbeitsspeicher.
- * Speicherort: files/models – bleibt bei App-Updates erhalten.
+ * Speicherort: files/models (App-privat, kein Backup) – bleibt bei App-Updates erhalten und wird bei der
+ * Deinstallation von Android restlos gelöscht.
  */
 class ModelManager(
     private val context: Context,
@@ -69,7 +70,7 @@ class ModelManager(
 
     fun freeStorageMb(): Long = runCatching { StatFs(root.path).availableBytes / (1024 * 1024) }.getOrDefault(0)
 
-    fun recommended(): LocalModel? = ModelAdvisor.recommend(totalRamMb, _catalog.value)
+    fun recommended(): LocalModel? = ModelAdvisor.recommend(totalRamMb, _catalog.value, Runtime.getRuntime().availableProcessors())
 
     fun fits(m: LocalModel) = ModelAdvisor.fits(totalRamMb, m)
 
@@ -78,13 +79,14 @@ class ModelManager(
     fun all(): List<LocalModel> = _catalog.value + _imported.value
 
     fun byId(id: String): LocalModel? = all().firstOrNull { it.id == id }
+        ?: LEGACY_FILES[id]?.let { f -> all().firstOrNull { it.fileName == f } } // Modelle aus Version 0.4/0.5
 
     fun isInstalled(m: LocalModel) = fileFor(m).let { it.exists() && it.length() > 1_000_000 }
 
     fun refreshStates() {
         val known = _catalog.value.map { it.fileName }.toSet()
         _imported.value = root.listFiles().orEmpty()
-            .filter { it.isFile && (it.name.endsWith(".task") || it.name.endsWith(".litertlm")) && it.name !in known && it.length() > 1_000_000 }
+            .filter { it.isFile && (it.name.endsWith(".gguf") || it.name.endsWith(".task") || it.name.endsWith(".litertlm")) && it.name !in known && it.length() > 1_000_000 }
             .map { f ->
                 val n = f.name.lowercase()
                 LocalModel(
@@ -92,6 +94,7 @@ class ModelManager(
                     url = "", fileName = f.name, sizeMb = (f.length() / (1024 * 1024)).toInt(), minRamGb = 0.0,
                     template = when {
                         "gemma" in n -> "GEMMA"
+                        "llama-3" in n || "llama3" in n -> "LLAMA3"
                         "llama" in n -> "LLAMA3"
                         else -> "CHATML"
                     },
@@ -163,19 +166,19 @@ class ModelManager(
 
     fun delete(m: LocalModel) {
         cancel(m)
-        fileFor(m).delete()
-        File(root, m.fileName + ".part").delete()
+        // restlos: Modell, halbe Downloads und Import-Reste
+        root.listFiles().orEmpty().filter { it.name == m.fileName || it.name.startsWith(m.fileName + ".") }.forEach { it.delete() }
         refreshStates()
     }
 
-    /** Importiert eine .task-Datei (Dateiauswahl). Gibt die neue Modell-ID zurück. */
+    /** Importiert eine GGUF- oder .task-Datei (Dateiauswahl) in den App-Speicher. Gibt die neue Modell-ID zurück. */
     suspend fun import(uri: Uri): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
                 if (c.moveToFirst()) c.getString(0) else null
             } ?: "modell.task"
             val safe = name.replace(Regex("[^A-Za-z0-9._-]"), "_")
-            require(safe.endsWith(".task") || safe.endsWith(".litertlm")) { "Bitte eine .task- oder .litertlm-Datei wählen" }
+            require(safe.endsWith(".gguf") || safe.endsWith(".task") || safe.endsWith(".litertlm")) { "Bitte eine .gguf-Datei (oder ein MediaPipe-.task-Modell) wählen" }
             val target = File(root, safe)
             val tmp = File(root, "$safe.import")
             context.contentResolver.openInputStream(uri)?.use { input -> tmp.outputStream().use { input.copyTo(it, 256 * 1024) } }
@@ -234,5 +237,13 @@ class ModelManager(
                 conn.disconnect()
             }
         }
+    }
+
+    companion object {
+        /** Alte Katalog-IDs (MediaPipe, bis 0.5) -> Dateiname; die Dateien laufen als „eigenes Modell“ weiter. */
+        private val LEGACY_FILES = mapOf(
+            "qwen2.5-1.5b" to "Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv1280.task",
+            "qwen2.5-0.5b" to "Qwen2.5-0.5B-Instruct_multi-prefill-seq_q8_ekv1280.task",
+        )
     }
 }

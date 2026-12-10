@@ -61,6 +61,36 @@
       ]
     },
     {
+      "id": "aether.camera",
+      "name": "Kamera: Was siehst du?",
+      "version": "1.0.0",
+      "versionCode": 1,
+      "category": "media",
+      "description": "Aether schaut durch die Kamera: „Was siehst du?“, „Was steht da?“ oder „Mach ein Foto“. Erkennung komplett auf dem Gerät mit leichten Bausteinen statt eines schweren Vision-Modells – passt auch auf 4-GB-Geräte.",
+      "icon": "photo_camera",
+      "tags": [
+        "kamera",
+        "foto",
+        "bild",
+        "was siehst du",
+        "was ist das",
+        "schau mal",
+        "texterkennung",
+        "vorlesen",
+        "objekterkennung",
+        "lokal",
+        "medien"
+      ],
+      "manifest": "connectors/camera/manifest.json",
+      "sha256": "22460a9efc6d41b0fd96f836ca01cfe2d942625d0b7542c04478348a86cb887f",
+      "minAppVersionCode": 0,
+      "actions": [
+        "Was siehst du?",
+        "Text vorlesen",
+        "Foto machen"
+      ]
+    },
+    {
       "id": "aether.email",
       "name": "E-Mail",
       "version": "1.0.0",

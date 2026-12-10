@@ -15,6 +15,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import com.aether.home.core.ai.ModelTier
 import org.junit.Test
 import java.io.File
 
@@ -84,9 +85,14 @@ class ConversationTest {
         assertTrue(catalog!!.models.size >= 2)
         catalog.models.forEach { m ->
             assertTrue(m.url.startsWith("https://"))
-            assertTrue(m.fileName.endsWith(".task") || m.fileName.endsWith(".litertlm"))
+            assertTrue(m.isGguf)
+            assertNotNull(m.modelTier)
             ChatTemplate.parse(m.template)
         }
+        // Je Stufe genau ein Modell
+        assertEquals(ModelTier.entries.toSet(), catalog.models.mapNotNull { it.modelTier }.toSet())
+        assertEquals("eco", ModelAdvisor.recommend(3600, catalog.models, 8)!!.tier)
+        assertEquals("pro", ModelAdvisor.recommend(7600, catalog.models, 8)!!.tier)
         val small = LocalModel("s", "S", "", "https://x", "s.task", 500, 2.0)
         val big = LocalModel("b", "B", "", "https://x", "b.task", 1600, 5.5)
         assertEquals(small, ModelAdvisor.recommend(4 * 1024, listOf(small, big)))

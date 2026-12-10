@@ -73,7 +73,7 @@ class PresenceService : LifecycleService() {
                 analysis.setAnalyzer(executor) { image ->
                     try {
                         val now = SystemClock.elapsedRealtime()
-                        if (now - lastAnalysisMs >= controller.analysisIntervalMs) {
+                        if (now - lastAnalysisMs >= controller.effectiveIntervalMs) {
                             lastAnalysisMs = now
                             val plane = image.planes[0]
                             val buf = plane.buffer

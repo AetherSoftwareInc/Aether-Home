@@ -125,6 +125,26 @@ internal fun AssistantSettingsSection() {
             "Hier dient der Android-Spracherkenner als Referenz-Implementierung.",
     )
 
+    // ── Bluetooth-Audio-Routing & Unterbrechen ──
+    val btConnected by c.audioRouter.bluetoothConnected.collectAsStateWithLifecycle()
+    Text("Mikrofon-Quelle", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
+    com.aether.home.ui.components.LevelSelector(
+        com.aether.home.core.ai.MicSource.entries.toList(), settings.micSource,
+        { it.label },
+        { v -> scope.launch { c.settings.setMicSource(v) } },
+        description = { it.description },
+    )
+    Text(
+        if (btConnected) "Bluetooth-Audiogerät verbunden." else "Kein Bluetooth-Audiogerät verbunden.",
+        style = MaterialTheme.typography.bodySmall, color = AetherColors.TextDim,
+    )
+    com.aether.home.ui.components.SwitchRow(
+        "Mit „Aether“ unterbrechen", settings.bargeInByVoice,
+        { on -> scope.launch { c.settings.setBargeInByVoice(on) } },
+        subtitle = "Während Aether spricht, unterbricht „Aether“ sofort und hört wieder zu. Tippen auf den Bildschirm unterbricht immer. " +
+            "Ausschalten, falls Aether sich über einen Lautsprecher selbst unterbricht.",
+    )
+
     if (showCalibration) WakeWordCalibrationDialog(onDismiss = { showCalibration = false })
 }
 

@@ -52,6 +52,9 @@ class PresenceController(
     /** Wird vom Dienst je Messung aufgerufen; Intervall richtet sich nach dem Energiemodus. */
     @Volatile var analysisIntervalMs: Long = 1_000
 
+    /** Niemand im Raum: Kamera seltener prüfen (spart Akku/Wärme), ein Schritt reicht zum Aufwachen. */
+    val effectiveIntervalMs: Long get() = if (_ui.value.present) analysisIntervalMs else (analysisIntervalMs * 3).coerceAtMost(4_000)
+
     private var tracker = PresenceTracker(config.absenceMinutes * 60_000L, startPresentAtMs = now())
 
     fun hasCameraPermission() =
@@ -74,6 +77,23 @@ class PresenceController(
         tracker = PresenceTracker(config.absenceMinutes * 60_000L, startPresentAtMs = now())
         runCatching { ContextCompat.startForegroundService(context, Intent(context, PresenceService::class.java)) }
             .onFailure { e -> _ui.update { it.copy(running = false, error = "Konnte Kamera-Erkennung nicht starten: ${e.message}") } }
+    }
+
+    /**
+     * Gibt die Kamera kurz frei (z. B. für „Was siehst du?“) und startet die Anwesenheitserkennung danach wieder.
+     * Die meisten Handys können nicht zwei Kameras gleichzeitig öffnen.
+     */
+    suspend fun <T> withCameraReleased(block: suspend () -> T): T {
+        val wasRunning = _ui.value.running
+        if (wasRunning) {
+            context.stopService(Intent(context, PresenceService::class.java))
+            kotlinx.coroutines.delay(400)
+        }
+        try {
+            return block()
+        } finally {
+            if (wasRunning && config.enabled) start()
+        }
     }
 
     fun stop() {

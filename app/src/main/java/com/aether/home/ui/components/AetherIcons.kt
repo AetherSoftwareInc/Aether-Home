@@ -3,6 +3,9 @@ package com.aether.home.ui.components
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.PhotoCamera
+import androidx.compose.material.icons.rounded.TextFields
+import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.BrightnessMedium
@@ -100,6 +103,9 @@ object AetherIcons {
         "home" to Icons.Rounded.Home,
         "tune" to Icons.Rounded.Tune,
         "extension" to Icons.Rounded.Extension,
+        "photo_camera" to Icons.Rounded.PhotoCamera,
+        "visibility" to Icons.Rounded.Visibility,
+        "text_fields" to Icons.Rounded.TextFields,
     )
 
     fun named(name: String?): ImageVector = byName[name ?: ""] ?: Icons.Rounded.Extension

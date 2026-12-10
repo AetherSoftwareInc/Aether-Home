@@ -144,6 +144,7 @@ fun AssistantPanel(vm: AssistantViewModel, modifier: Modifier = Modifier, onOpen
                             ChatAction.Kind.OPEN_CONNECTOR -> onOpenConnector(action.target)
                             ChatAction.Kind.OPEN_STORE -> onOpenConnector(null)
                             ChatAction.Kind.GRANT_PERMISSION -> vm.requestPermissionAgain(action.target)
+                            ChatAction.Kind.ACTIVATE_SKILL -> vm.activateSkill(action.target)
                         }
                     }
                 }

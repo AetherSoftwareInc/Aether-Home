@@ -18,6 +18,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aether.home.di.AppContainer
@@ -58,6 +62,10 @@ fun AetherRoot(container: AppContainer) {
     val inPip by container.bridge.inPip.collectAsStateWithLifecycle()
     val presence by container.presence.ui.collectAsStateWithLifecycle()
     val ringing by container.household.ringing.collectAsStateWithLifecycle()
+    val vm: com.aether.home.assistant.AssistantViewModel =
+        androidx.lifecycle.viewmodel.compose.viewModel(factory = com.aether.home.assistant.AssistantViewModel.factory(container))
+    val assistantStatus by vm.status.collectAsStateWithLifecycle()
+    val chooserRequested by container.deviceMode.chooserRequested.collectAsStateWithLifecycle()
 
     // Respektiert "Animationen entfernen" aus den Android-Bedienungshilfen.
     val context = LocalContext.current
@@ -71,12 +79,29 @@ fun AetherRoot(container: AppContainer) {
     CompositionLocalProvider(LocalAppContainer provides container, LocalPowerProfile provides profile) {
         AetherTheme {
             // Im Ruhemodus darf das Display ausgehen (System-Timeout), sonst nach Energieprofil.
-            KeepScreenOn((profile.keepScreenOn && !presence.sleeping) || ringing.isNotEmpty())
+            // Stationär: immer wach (außer Ruhemodus) · Mobil: normales Handy-Verhalten · noch nicht gewählt: Energieprofil.
+            val keepOn = when (settings?.deviceMode) {
+                com.aether.home.core.ai.DeviceMode.STATIONARY -> true
+                com.aether.home.core.ai.DeviceMode.MOBILE -> false
+                null -> profile.keepScreenOn
+            }
+            KeepScreenOn((keepOn && !presence.sleeping) || ringing.isNotEmpty())
             if (inPip) {
                 // Bild-im-Bild: nur das Mini-Dashboard (Uhr, Wetter) – die gestartete App läuft im Vordergrund.
                 MiniDashboard()
             } else LandscapeOnly {
-                Box(Modifier.fillMaxSize().background(AetherColors.Background)) {
+                Box(
+                    Modifier.fillMaxSize().background(AetherColors.Background)
+                        // Barge-In: ein Tipp irgendwo, während Aether spricht/nachdenkt → sofort still und zuhören.
+                        // Der Tipp wird nur beobachtet, nicht verbraucht – Knöpfe funktionieren weiter.
+                        .pointerInput(Unit) {
+                            awaitEachGesture {
+                                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                                val st = vm.status.value
+                                if (st == com.aether.home.assistant.AssistantStatus.SPEAKING || st == com.aether.home.assistant.AssistantStatus.THINKING) vm.bargeIn()
+                            }
+                        },
+                ) {
                     val s = settings
                     if (s != null) {
                         var screen by rememberSaveable { mutableStateOf(Screen.HOME) }
@@ -154,6 +179,30 @@ fun AetherRoot(container: AppContainer) {
                             exit = fadeOut(profile.motion(300)),
                         ) {
                             SleepOverlay(onWake = { container.presence.wake(); container.idle.onUserActivity() })
+                        }
+
+                        // Status-Lichtbalken (Zuhören · Denken · Sprechen) – auf jedem Bildschirm sichtbar.
+                        com.aether.home.ui.home.AssistantLightBar(assistantStatus, Modifier.align(androidx.compose.ui.Alignment.BottomCenter))
+
+                        // Betriebsmodus: beim ersten Start fragen, später über das Menü.
+                        if (!needsConsent && (s.deviceMode == null || chooserRequested)) {
+                            val hw = remember { com.aether.home.ai.Hardware.info(context) }
+                            val cameraLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+                                androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+                            ) { granted -> if (granted) container.appScope.launch { container.deviceMode.enablePresence() } }
+                            com.aether.home.ui.home.DeviceModeChooser(
+                                suggested = container.deviceMode.suggestedMode(),
+                                current = s.deviceMode,
+                                ramText = "Erkannt: %.1f GB Arbeitsspeicher, %d CPU-Kerne".format(hw.ramGb, hw.cpuCores),
+                                onChoose = { mode ->
+                                    container.deviceMode.chooserRequested.value = false
+                                    container.appScope.launch { container.deviceMode.apply(mode) }
+                                    if (mode == com.aether.home.core.ai.DeviceMode.STATIONARY && !container.presence.hasCameraPermission()) {
+                                        cameraLauncher.launch(android.Manifest.permission.CAMERA)
+                                    }
+                                },
+                                onDismiss = if (s.deviceMode != null) ({ container.deviceMode.chooserRequested.value = false }) else null,
+                            )
                         }
 
                         // Timer/Wecker/Erinnerung klingelt: über allem (auch über Schoner und Ruhemodus).

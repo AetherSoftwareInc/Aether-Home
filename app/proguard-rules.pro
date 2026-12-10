@@ -28,3 +28,8 @@
 -dontwarn com.google.auto.value.**
 -dontwarn javax.annotation.**
 -dontwarn org.checkerframework.**
+
+# llama.cpp-Brücke (JNI): Klassen- und Methodennamen müssen erhalten bleiben.
+-keep class com.aether.home.ai.LlamaNative { *; }
+-keep interface com.aether.home.ai.LlamaNative$TokenListener { *; }
+-keep class * implements com.aether.home.ai.LlamaNative$TokenListener { void onBytes(byte[]); }

@@ -36,6 +36,8 @@ class Builtins(
     private val presence: () -> PresenceController,
     private val connectors: () -> ConnectorRepository,
     private val systemStatus: SystemStatusMonitor,
+    private val camera: com.aether.home.media.CameraSnapshot,
+    private val deviceMode: () -> com.aether.home.core.ai.DeviceMode?,
 ) {
     companion object {
         val SUPPORTED = setOf(
@@ -46,6 +48,7 @@ class Builtins(
             "images.search", "images.index",
             "apps.launch", "apps.return_home",
             "presence.set", "presence.sleep",
+            "camera.describe", "camera.read", "camera.photo",
         )
         private val DAY = DateTimeFormatter.ofPattern("EEEE, d. MMMM", Locale.GERMAN)
         private val TIME = DateTimeFormatter.ofPattern("HH:mm", Locale.GERMAN)
@@ -70,6 +73,9 @@ class Builtins(
         "apps.return_home" -> { launcher.returnToDashboard(); ActionResult.Done("Zurück zum Dashboard.") }
         "presence.set" -> presenceSet(call)
         "presence.sleep" -> { presence().sleepNow(); ActionResult.Done("Gute Nacht – ich gehe in den Ruhemodus.") }
+        "camera.describe" -> cameraDescribe(call)
+        "camera.read" -> cameraRead(call)
+        "camera.photo" -> cameraPhoto(call)
         else -> ActionResult.Failed("Die Fähigkeit „$name“ benötigt ein App-Update.")
     }
 
@@ -245,5 +251,55 @@ class Builtins(
         }
         connectors().setSetting("aether.apps", "presence_enabled", enable.toString())
         return ActionResult.Done(if (enable) "Anwesenheitserkennung ist an. Ist länger niemand im Raum, gehe ich in den Ruhemodus." else "Anwesenheitserkennung ist aus.")
+    }
+
+    // ───────────── Kamera („Was siehst du?“) ─────────────
+
+    private val cameraPermissionText = "Dafür brauche ich die Kamera. Bilder werden nur auf dem Gerät ausgewertet und nicht gespeichert."
+
+    private fun hasCamera() = presence().hasCameraPermission()
+
+    /** auto: stationär → Frontkamera (zeigt in den Raum), mobil → Rückkamera. */
+    private fun useFront(call: ActionCall): Boolean = when (call.arg("setting.camera")) {
+        "front" -> true
+        "back" -> false
+        else -> deviceMode() != com.aether.home.core.ai.DeviceMode.MOBILE
+    }
+
+    private suspend fun snap(call: ActionCall): android.graphics.Bitmap? =
+        presence().withCameraReleased { camera.capture(useFront(call)) }
+
+    private suspend fun cameraDescribe(call: ActionCall): ActionResult {
+        if (!hasCamera()) return ActionResult.NeedsPermission(Manifest.permission.CAMERA, cameraPermissionText)
+        val bmp = snap(call) ?: return ActionResult.Failed("Die Kamera ist gerade nicht verfügbar.")
+        return try {
+            images.classifyBitmap(bmp, call.arg("model_url")).fold(
+                onSuccess = { (top, all) -> ActionResult.Done(com.aether.home.core.images.VisionText.describe(top, all)) },
+                onFailure = { ActionResult.Failed(it.message ?: "Bilderkennung fehlgeschlagen.") },
+            )
+        } finally {
+            bmp.recycle()
+        }
+    }
+
+    private suspend fun cameraRead(call: ActionCall): ActionResult {
+        if (!hasCamera()) return ActionResult.NeedsPermission(Manifest.permission.CAMERA, cameraPermissionText)
+        val bmp = snap(call) ?: return ActionResult.Failed("Die Kamera ist gerade nicht verfügbar.")
+        val text = try { camera.recognizeText(bmp) } finally { bmp.recycle() }
+        val readable = text?.let { com.aether.home.core.images.VisionText.readable(it) }.orEmpty()
+        return if (readable.isBlank()) ActionResult.Done("Ich sehe keinen lesbaren Text. Halte ihn etwas näher und gerade vor die Kamera.")
+        else ActionResult.Done("Da steht: $readable")
+    }
+
+    private suspend fun cameraPhoto(call: ActionCall): ActionResult {
+        if (!hasCamera()) return ActionResult.NeedsPermission(Manifest.permission.CAMERA, "Für Fotos brauche ich die Kamera.")
+        val bmp = snap(call) ?: return ActionResult.Failed("Die Kamera ist gerade nicht verfügbar.")
+        return try {
+            if (call.arg("setting.save_photos") == "false") ActionResult.Done("Klick! (Speichern ist in den Kamera-Einstellungen ausgeschaltet.)")
+            else if (camera.saveToGallery(bmp)) ActionResult.Done("Klick! Das Foto liegt in deiner Galerie unter Bilder/Aether.")
+            else ActionResult.Failed("Das Foto konnte nicht gespeichert werden.")
+        } finally {
+            bmp.recycle()
+        }
     }
 }

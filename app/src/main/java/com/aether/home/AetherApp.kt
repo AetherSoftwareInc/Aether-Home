@@ -13,4 +13,10 @@ class AetherApp : Application() {
         super.onCreate()
         container = AppContainer(this)
     }
+
+    /** Speicherdruck: lokales Sprachmodell freigeben, bevor Android Aether beendet. */
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (::container.isInitialized) container.deviceMode.onTrimMemory(level)
+    }
 }

@@ -1,0 +1,121 @@
+{
+  "schemaVersion": 1,
+  "id": "aether.camera",
+  "name": "Kamera: Was siehst du?",
+  "version": "1.0.0",
+  "versionCode": 1,
+  "category": "media",
+  "icon": "photo_camera",
+  "author": "Aether Home",
+  "description": "Aether schaut durch die Kamera: „Was siehst du?“, „Was steht da?“ oder „Mach ein Foto“. Erkennung komplett auf dem Gerät mit leichten Bausteinen statt eines schweren Vision-Modells – passt auch auf 4-GB-Geräte.",
+  "tags": [
+    "kamera",
+    "foto",
+    "bild",
+    "was siehst du",
+    "was ist das",
+    "schau mal",
+    "texterkennung",
+    "vorlesen",
+    "objekterkennung",
+    "lokal",
+    "medien"
+  ],
+  "permissions": [
+    "camera"
+  ],
+  "network": {
+    "allowedHosts": [
+      "storage.googleapis.com"
+    ]
+  },
+  "settings": [
+    {
+      "key": "camera",
+      "label": "Kamera",
+      "type": "choice",
+      "default": "auto",
+      "options": [
+        {
+          "value": "auto",
+          "label": "Automatisch (stationär: Front, mobil: Rück)"
+        },
+        {
+          "value": "front",
+          "label": "Frontkamera"
+        },
+        {
+          "value": "back",
+          "label": "Rückkamera"
+        }
+      ],
+      "minLevel": 1
+    },
+    {
+      "key": "save_photos",
+      "label": "Fotos in der Galerie speichern",
+      "type": "boolean",
+      "default": "true",
+      "description": "„Mach ein Foto“ legt das Bild unter Bilder/Aether ab. „Was siehst du?“ speichert nie etwas.",
+      "minLevel": 1
+    }
+  ],
+  "actions": [
+    {
+      "id": "describe",
+      "title": "Was siehst du?",
+      "icon": "visibility",
+      "risk": "low",
+      "description": "Erkennt Gegenstände, Tiere und Szenen lokal (einmaliger Download des Bildmodells, ca. 4 MB).",
+      "utterances": [
+        "was siehst du [gerade|da|hier]",
+        "(schau|guck) [mal] was ist das",
+        "(schau|guck) [mal] [her] was ich [hier] (habe|hab|halte)",
+        "was ist das [hier|da]",
+        "was halte ich [hier] [in der hand]",
+        "(schau|guck) mal",
+        "erkennst du das"
+      ],
+      "handler": {
+        "type": "builtin",
+        "builtin": "camera.describe",
+        "args": {
+          "model_url": "https://storage.googleapis.com/download.tensorflow.org/models/tflite/mobilenet_v1_1.0_224_quant_and_labels.zip"
+        }
+      }
+    },
+    {
+      "id": "read",
+      "title": "Text vorlesen",
+      "icon": "text_fields",
+      "risk": "low",
+      "utterances": [
+        "was steht (da|hier) [drauf]",
+        "lies [mir] [das] vor",
+        "lies [mir] vor was (da|hier) steht",
+        "lies [mir] den text vor"
+      ],
+      "handler": {
+        "type": "builtin",
+        "builtin": "camera.read"
+      }
+    },
+    {
+      "id": "photo",
+      "title": "Foto machen",
+      "icon": "photo_camera",
+      "risk": "low",
+      "utterances": [
+        "(mach|mache|nimm) [mal] ein (foto|bild|selfie)",
+        "(foto|bild) machen"
+      ],
+      "handler": {
+        "type": "builtin",
+        "builtin": "camera.photo"
+      }
+    }
+  ],
+  "changelog": [
+    "1.0.0: Erste Version"
+  ]
+}

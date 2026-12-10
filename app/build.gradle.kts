@@ -47,6 +47,16 @@ android {
         // Nur ARM: das sind praktisch alle Tablets/Displays; spart viel APK-Größe (native KI-Bibliotheken).
         ndk { abiFilters += supportedAbis }
 
+        // Lokale KI (llama.cpp): nur 64-Bit-ARM, immer optimiert gebaut – auch in der Test-APK,
+        // sonst wäre die KI um ein Vielfaches langsamer.
+        externalNativeBuild {
+            cmake {
+                abiFilters("arm64-v8a")
+                arguments += listOf("-DCMAKE_BUILD_TYPE=Release", "-DANDROID_ARM_NEON=ON")
+                cppFlags += listOf("-O3", "-fvisibility=hidden")
+            }
+        }
+
         // Auto-Update-Quelle (GitHub Releases) und Konnektor-Store-Quellen (die erste erreichbare gewinnt).
         buildConfigField("String", "UPDATE_REPO", "\"AetherSoftwareInc/Aether-Home\"")
         buildConfigField(
@@ -82,6 +92,17 @@ android {
         }
     }
 
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
+    }
+    // Build-Server: vorinstalliertes NDK verwenden (spart den Download).
+    (System.getenv("ANDROID_NDK_LATEST_HOME") ?: System.getenv("ANDROID_NDK_HOME"))
+        ?.takeIf { File(it).isDirectory }
+        ?.let { ndkPath = it }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -97,7 +118,11 @@ android {
             excludes += setOf("/META-INF/{AL2.0,LGPL2.1}", "/META-INF/DEPENDENCIES", "/META-INF/LICENSE*", "/META-INF/NOTICE*")
         }
         // sherpa-onnx und MediaPipe bringen evtl. beide die C++-Laufzeit mit.
-        jniLibs { pickFirsts += setOf("**/libc++_shared.so") }
+        jniLibs {
+            pickFirsts += setOf("**/libc++_shared.so")
+            // Native Bibliotheken komprimiert in der APK: deutlich kleinerer Download (llama.cpp, sherpa-onnx).
+            useLegacyPackaging = true
+        }
     }
 }
 
@@ -318,6 +343,8 @@ dependencies {
 
     // Lokale Bildersuche: TensorFlow Lite (läuft komplett auf dem Gerät, keine Telemetrie).
     implementation(libs.tensorflow.lite)
+    // Texterkennung für den Kamera-Konnektor („Was steht da?“) – Modell in der App, offline
+    implementation(libs.mlkit.text.recognition)
 
     // Lokale KI: MediaPipe LLM Inference (Modelle werden erst bei Bedarf heruntergeladen, laufen komplett auf dem Gerät).
     implementation(libs.mediapipe.tasks.genai)

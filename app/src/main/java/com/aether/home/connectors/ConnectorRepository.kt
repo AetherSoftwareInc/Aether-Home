@@ -164,6 +164,11 @@ class ConnectorRepository(
         }
     }
 
+    /**
+     * HOT-RELOAD: wird nach jeder Installation, Aktivierung, Deaktivierung und jedem Update aufgerufen.
+     * Die Befehls-Registry wird im laufenden Betrieb neu aufgebaut – neue Befehle sind sofort nutzbar,
+     * die App startet nie neu.
+     */
     private fun rebuild() {
         val entries = _installed.value.filter { it.state.enabled }.flatMap { c ->
             ManifestCompatibility.supportedActions(c.manifest, capabilities).flatMap { a ->
@@ -171,6 +176,16 @@ class ConnectorRepository(
             }
         }
         matcher = CommandMatcher(entries)
+        // „Schlafende“ Skills: im Katalog, aber nicht installiert oder ausgeschaltet → für Vorschläge.
+        val active = _installed.value.filter { it.state.enabled }.map { it.id }.toSet()
+        val dormant = (bundledManifests().filterKeys { it !in active } +
+            _installed.value.filter { !it.state.enabled }.associate { it.id to it.manifest })
+        dormantNames = dormant.mapValues { it.value.name }
+        dormantMatcher = CommandMatcher(
+            dormant.values.flatMap { m ->
+                ManifestCompatibility.supportedActions(m, capabilities).flatMap { a -> a.utterances.map { CommandMatcher.Entry(m.id, a.id, it) } }
+            },
+        )
         val index = remoteIndex?.second ?: bundledIndex
         val installedById = _installed.value.associateBy { it.id }
         val items = (index?.connectors.orEmpty()).map { StoreItem(it, installedById[it.id], remoteIndex != null) } +
@@ -180,6 +195,34 @@ class ConnectorRepository(
     }
 
     fun get(id: String): InstalledConnector? = _installed.value.firstOrNull { it.id == id }
+
+    // ───────────────────── Fehlende Skills vorschlagen ─────────────────────
+
+    @Volatile private var dormantMatcher = CommandMatcher(emptyList())
+    @Volatile private var dormantNames: Map<String, String> = emptyMap()
+    private var bundledCache: Map<String, ConnectorManifest>? = null
+
+    /** Manifeste des eingebauten Katalogs (einmal gelesen und geprüft). */
+    private fun bundledManifests(): Map<String, ConnectorManifest> = bundledCache ?: run {
+        bundledIndex?.connectors.orEmpty().mapNotNull { e ->
+            runCatching { asset("store/" + e.manifest).also { verify(e, it) }.let(ManifestParser::parseManifest) }.getOrNull()
+        }.associateBy { it.id }.also { bundledCache = it }
+    }
+
+    data class SkillSuggestion(val connectorId: String, val name: String, val installed: Boolean)
+
+    /** Passt [input] zu einem Skill, der fehlt oder ausgeschaltet ist? */
+    fun suggestSkill(input: String): SkillSuggestion? {
+        val m = dormantMatcher.match(input)?.takeIf { it.confidence >= 0.35 } ?: return null
+        return SkillSuggestion(m.connectorId, dormantNames[m.connectorId] ?: m.connectorId, installed = get(m.connectorId) != null)
+    }
+
+    /** Installiert (falls nötig) und aktiviert einen Skill – ohne Neustart. null = ok, sonst Fehlertext. */
+    suspend fun activate(id: String): String? {
+        if (get(id) == null) install(id)?.let { return it }
+        if (get(id)?.state?.enabled == false) setEnabled(id, true)
+        return if (get(id) != null) null else "Installation fehlgeschlagen"
+    }
 
     fun match(input: String): CommandMatcher.Match? = matcher.match(input)
 

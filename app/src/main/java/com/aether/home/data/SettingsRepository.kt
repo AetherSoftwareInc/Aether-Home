@@ -1,6 +1,8 @@
 package com.aether.home.data
 
 import android.content.Context
+import com.aether.home.core.ai.DeviceMode
+import com.aether.home.core.ai.MicSource
 import androidx.datastore.core.DataStore
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.MutablePreferences
@@ -90,6 +92,19 @@ data class AppSettings(
     val useContext: Boolean = true,
     /** Experten: Prompt-Format erzwingen (leer = wie im Katalog). */
     val aiTemplateOverride: String = "",
+    // ── seit 0.6.0: Geräteanpassung ──
+    /** Betriebsmodus; null = noch nicht gewählt (Onboarding fragt). */
+    val deviceMode: DeviceMode? = null,
+    /** Kontextgröße der KI (0 = automatisch nach Gerät). */
+    val aiContextSize: Int = 0,
+    /** CPU-Threads der KI (0 = automatisch nach Gerät). */
+    val aiThreads: Int = 0,
+    /** Mikrofon-Quelle bei verbundenen Bluetooth-Geräten. */
+    val micSource: MicSource = MicSource.BUILTIN,
+    /** Hardware wurde beim ersten Start ausgewertet (Standardwerte gesetzt). */
+    val hardwareConfigured: Boolean = false,
+    /** Barge-In: „Aether“ während Aether spricht unterbricht sofort. */
+    val bargeInByVoice: Boolean = true,
 )
 
 /** Alle Einstellungen lokal in DataStore – keine Cloud-Synchronisierung, kein Tracking. */
@@ -127,6 +142,12 @@ class SettingsRepository(private val context: Context) {
         val CONVERSATION = booleanPreferencesKey("conversation_mode")
         val CONTEXT = booleanPreferencesKey("use_context")
         val AI_TEMPLATE = stringPreferencesKey("ai_template_override")
+        val DEVICE_MODE = stringPreferencesKey("device_mode")
+        val AI_CTX = intPreferencesKey("ai_context_size")
+        val AI_THREADS = intPreferencesKey("ai_threads")
+        val MIC_SOURCE = stringPreferencesKey("mic_source")
+        val HW_CONFIGURED = booleanPreferencesKey("hardware_configured")
+        val BARGE_IN = booleanPreferencesKey("barge_in_voice")
     }
 
     private inline fun <reified E : Enum<E>> Preferences.enum(key: Preferences.Key<String>, default: E): E =
@@ -167,6 +188,12 @@ class SettingsRepository(private val context: Context) {
                 conversationMode = p[Keys.CONVERSATION] ?: d.conversationMode,
                 useContext = p[Keys.CONTEXT] ?: d.useContext,
                 aiTemplateOverride = p[Keys.AI_TEMPLATE] ?: d.aiTemplateOverride,
+                deviceMode = p[Keys.DEVICE_MODE]?.let { n -> DeviceMode.entries.firstOrNull { it.name == n } },
+                aiContextSize = p[Keys.AI_CTX] ?: d.aiContextSize,
+                aiThreads = p[Keys.AI_THREADS] ?: d.aiThreads,
+                micSource = p.enum(Keys.MIC_SOURCE, d.micSource),
+                hardwareConfigured = p[Keys.HW_CONFIGURED] ?: d.hardwareConfigured,
+                bargeInByVoice = p[Keys.BARGE_IN] ?: d.bargeInByVoice,
             )
         }
         .distinctUntilChanged()
@@ -200,6 +227,12 @@ class SettingsRepository(private val context: Context) {
     suspend fun setConversationMode(on: Boolean) = edit { it[Keys.CONVERSATION] = on }
     suspend fun setUseContext(on: Boolean) = edit { it[Keys.CONTEXT] = on }
     suspend fun setAiTemplateOverride(t: String) = edit { it[Keys.AI_TEMPLATE] = t }
+    suspend fun setDeviceMode(mode: DeviceMode) = edit { it[Keys.DEVICE_MODE] = mode.name }
+    suspend fun setAiContextSize(n: Int) = edit { it[Keys.AI_CTX] = n }
+    suspend fun setAiThreads(n: Int) = edit { it[Keys.AI_THREADS] = n }
+    suspend fun setMicSource(src: MicSource) = edit { it[Keys.MIC_SOURCE] = src.name }
+    suspend fun setHardwareConfigured(on: Boolean) = edit { it[Keys.HW_CONFIGURED] = on }
+    suspend fun setBargeInByVoice(on: Boolean) = edit { it[Keys.BARGE_IN] = on }
 
     suspend fun setLocation(latitude: Double, longitude: Double, name: String) = edit {
         it[Keys.LAT] = latitude

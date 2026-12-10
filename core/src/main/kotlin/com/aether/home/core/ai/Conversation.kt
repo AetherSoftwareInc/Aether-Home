@@ -124,7 +124,7 @@ enum class ChatTemplate { GEMMA, CHATML, LLAMA3, PLAIN;
     }
 
     /** Entfernt Steuer-Tokens, falls das Modell sie mit ausgibt. */
-    fun clean(output: String): String = output
+    fun clean(output: String): String = ThinkFilter.strip(output)
         .replace(Regex("<\\|im_end\\|>|<\\|im_start\\|>\\w*|<end_of_turn>|<start_of_turn>\\w*|<\\|eot_id\\|>|<\\|end_of_text\\|>|<eos>"), "")
         .substringBefore("\nNutzer:")
         .trim()
@@ -132,6 +132,19 @@ enum class ChatTemplate { GEMMA, CHATML, LLAMA3, PLAIN;
     companion object {
         fun parse(name: String?): ChatTemplate = entries.firstOrNull { it.name.equals(name, true) } ?: CHATML
     }
+}
+
+/**
+ * Entfernt „Denk“-Ausgaben (<think>…</think>), falls ein Modell sie trotz Anweisung erzeugt.
+ * Ein noch offener <think>-Block wird während des Streamings komplett verborgen,
+ * damit nie ein Gedankengang vorgelesen wird.
+ */
+object ThinkFilter {
+    private val closed = Regex("<think>[\\s\\S]*?</think>", RegexOption.IGNORE_CASE)
+    private val open = Regex("<think>[\\s\\S]*$", RegexOption.IGNORE_CASE)
+    private val partialTag = Regex("<(t(h(i(nk?)?)?)?)?$", RegexOption.IGNORE_CASE)
+
+    fun strip(text: String): String = text.replace(closed, "").replace(open, "").replace(partialTag, "")
 }
 
 /**
@@ -175,6 +188,9 @@ object CommandExtractor {
 /** Zerlegt einen wachsenden Text in fertige Sätze (für Vorlesen während der Generierung). */
 class SentenceStream {
     private var emitted = 0
+    private var firstChunk = true
+
+    private companion object { const val FIRST_CLAUSE_MIN = 24 }
 
     /** Gibt neu abgeschlossene Sätze aus [fullText] zurück. */
     fun feed(fullText: String): List<String> {
@@ -183,12 +199,15 @@ class SentenceStream {
         var i = emitted
         while (i < fullText.length) {
             val c = fullText[i]
-            val endsSentence = (c == '.' || c == '!' || c == '?' || c == '\n') &&
+            val endsSentence = ((c == '.' || c == '!' || c == '?' || c == '\n') &&
                 (i + 1 < fullText.length && fullText[i + 1].isWhitespace()) &&
-                !(c == '.' && i > 0 && fullText[i - 1].isDigit()) // „3. Dezember“, „1.5“
+                !(c == '.' && i > 0 && fullText[i - 1].isDigit())) || // „3. Dezember“, „1.5“
+                // Erster Teilsatz: schon am Komma/Doppelpunkt vorlesen, wenn er lang genug ist (schnellerer Start).
+                (firstChunk && (c == ',' || c == ';' || c == ':') && i - start >= FIRST_CLAUSE_MIN &&
+                    i + 1 < fullText.length && fullText[i + 1].isWhitespace())
             if (endsSentence) {
                 val s = fullText.substring(start, i + 1).trim()
-                if (s.length >= 2) out += s
+                if (s.length >= 2) { out += s; firstChunk = false }
                 start = i + 1
                 emitted = start
             }
@@ -217,7 +236,13 @@ data class LocalModel(
     val maxTokens: Int = 1024,
     /** Kann das Modell zuverlässig <befehl>-Übersetzungen? (ab ~1 Mrd. Parameter) */
     val commands: Boolean = true,
-)
+    /** Stufe: eco / standard / pro (siehe [ModelTier]). */
+    val tier: String = "",
+) {
+    /** GGUF (llama.cpp) oder .task (MediaPipe, nur für importierte Altmodelle). */
+    val isGguf: Boolean get() = fileName.endsWith(".gguf", ignoreCase = true)
+    val modelTier: ModelTier? get() = ModelTier.of(tier)
+}
 
 @Serializable
 data class ModelCatalog(val version: Int = 1, val models: List<LocalModel> = emptyList()) {
@@ -229,7 +254,9 @@ data class ModelCatalog(val version: Int = 1, val models: List<LocalModel> = emp
 
 object ModelAdvisor {
     /** Größtes Modell, das bequem in den Arbeitsspeicher passt (sonst das kleinste). */
-    fun recommend(totalRamMb: Long, models: List<LocalModel>): LocalModel? {
+    fun recommend(totalRamMb: Long, models: List<LocalModel>, cpuCores: Int = 8): LocalModel? {
+        val wanted = DeviceProfile.recommendedTier(HardwareInfo(totalRamMb, cpuCores))
+        models.firstOrNull { it.modelTier == wanted }?.let { return it }
         val ramGb = totalRamMb / 1024.0
         return models.filter { it.minRamGb <= ramGb + 0.25 }.maxByOrNull { it.sizeMb } ?: models.minByOrNull { it.sizeMb }
     }
@@ -240,9 +267,9 @@ object ModelAdvisor {
 /** System-Anweisung für das lokale Modell – kurz, weil kleine Modelle lange Prompts schlecht verkraften. */
 object SystemPrompt {
     fun build(now: String, place: String, brief: Boolean, commands: Boolean, abilities: List<String>): String = buildString {
-        append("Du bist Aether, ein freundlicher Sprachassistent auf einem Display im Zuhause. ")
-        append("Antworte immer auf Deutsch, ")
-        append(if (brief) "in höchstens einem kurzen Satz. " else "kurz und natürlich gesprochen, meist in ein bis drei Sätzen. ")
+        append("Du bist Aether, ein freundlicher Sprachassistent im Zuhause. ")
+        append("Antworte immer auf Deutsch, sofort und direkt mit der fertigen Antwort – ohne Nachdenken, ohne Einleitung, ohne Wiederholung der Frage. ")
+        append(if (brief) "Höchstens ein kurzer Satz. " else "Extrem kurz und natürlich gesprochen, höchstens zwei kurze Sätze. ")
         append("Keine Listen, kein Markdown, keine Emojis. Wenn du etwas nicht weißt, sag es ehrlich. ")
         append("Beziehe dich auf das bisherige Gespräch, wenn die Frage daran anschließt. ")
         append("Jetzt: $now. Ort: $place.")

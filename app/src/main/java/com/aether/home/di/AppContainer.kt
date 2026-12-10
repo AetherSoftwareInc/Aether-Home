@@ -64,6 +64,8 @@ class AppContainer(app: Application) {
     /** Neuronale Stimmen: im Sparmodus 1 Thread (weniger Wärme/Akku), sonst 2. */
     val voice = VoiceController(app, voicePacks, settings, appScope) { if (power.profile.value.mode == PowerMode.ECO) 1 else 2 }
     val wakeWord = WakeWordController(app, settings, power, appScope)
+    /** Mikrofon-Quelle bei Bluetooth (Box-Modus: internes Mikrofon, A2DP bleibt). */
+    val audioRouter = com.aether.home.voice.AudioRouter(app, settings, appScope).also { wakeWord.audioRouter = it }
 
     // ── Dashboard-Betrieb, Konnektoren & Updates ──
     val bridge = ActivityBridge(app)
@@ -75,6 +77,7 @@ class AppContainer(app: Application) {
     val builtins = Builtins(
         weather, CalendarAccess(app), MediaControl(app), EmailComposer(app), images, launcher,
         presence = { presence }, connectors = { connectors }, systemStatus = systemStatus,
+        camera = com.aether.home.media.CameraSnapshot(app), deviceMode = { currentDeviceMode },
     )
     val executor = ActionExecutor(app, connectors, http, contacts, builtins)
     val updater = AppUpdater(app, http, connectivity, settings, appScope)
@@ -93,11 +96,18 @@ class AppContainer(app: Application) {
     // ── Phase 2: lokale KI ──
     val models = com.aether.home.ai.ModelManager(app, http, connectivity, appScope)
     val llm = com.aether.home.ai.LocalLlm(app, appScope)
-    val ai = com.aether.home.ai.AiAssistant(models, llm, settings, connectors)
+    val ai = com.aether.home.ai.AiAssistant(app, models, llm, settings, connectors)
+
+    // ── Geräteanpassung: stationär (Echo-Show) / mobil (Haupt-Smartphone) ──
+    val deviceMode = com.aether.home.system.DeviceModeController(app, settings, connectors, presence, llm, ai, appScope)
 
     // ── Phase 3: Medien ──
     val radio = com.aether.home.media.RadioRepository(app, http, connectivity, appScope)
     val nowPlaying = com.aether.home.media.NowPlayingRepository(app)
+
+    /** Zuletzt bekannter Betriebsmodus (für synchrone Abfragen). */
+    @Volatile var currentDeviceMode: com.aether.home.core.ai.DeviceMode? = null
+        private set
 
     /** Zuletzt bekannter Detailgrad (für synchrone Abfragen). */
     @Volatile var detailLevel = com.aether.home.core.settings.DetailLevel.BALANCED
@@ -129,16 +139,19 @@ class AppContainer(app: Application) {
                 .distinctUntilChanged()
                 .collect { presence.applyConfig(it) }
         }
-        appScope.launch { settings.settings.collect { detailLevel = it.detailLevel } }
+        appScope.launch { settings.settings.collect { detailLevel = it.detailLevel; currentDeviceMode = it.deviceMode } }
         appScope.launch {
             settings.settings.map { it.screensaverDelayMin }.distinctUntilChanged().collect { min ->
                 idle.overrideTimeoutMs = if (min > 0) min * 60_000L else null
             }
         }
         appScope.launch { models.refreshCatalog() }
-        // Akku sparen: Modell schneller freigeben.
+        appScope.launch { deviceMode.firstStart() }
+        // Pre-Warming bei Anwesenheit, Freigabe bei Speichernot, Entlade-Zeit je Modus.
+        deviceMode.start()
+        // Akku sparen: im Sparmodus Modell schneller freigeben.
         appScope.launch {
-            power.profile.collect { p -> llm.idleUnloadMs = if (p.mode == PowerMode.ECO) 2 * 60_000L else 10 * 60_000L }
+            power.profile.collect { p -> if (p.mode == PowerMode.ECO) llm.idleUnloadMs = 2 * 60_000L }
         }
         appScope.launch {
             power.profile.collect { p -> presence.analysisIntervalMs = if (p.mode == PowerMode.ECO) 2_500 else 1_000 }

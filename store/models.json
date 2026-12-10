@@ -1,31 +1,47 @@
 {
-  "version": 1,
+  "version": 2,
   "models": [
     {
-      "id": "qwen2.5-1.5b",
-      "name": "Qwen 2.5 · 1,5 Mrd. (schlauer)",
-      "description": "Gutes Deutsch, versteht freie Formulierungen und übersetzt sie in Befehle. Auf Mittelklasse-Handys (z. B. Galaxy A13) ca. 2–4 Wörter pro Sekunde.",
-      "url": "https://huggingface.co/litert-community/Qwen2.5-1.5B-Instruct/resolve/main/Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv1280.task",
-      "fileName": "Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv1280.task",
-      "sizeMb": 1600,
-      "minRamGb": 3.5,
-      "template": "CHATML",
-      "license": "Apache-2.0",
-      "maxTokens": 1280,
+      "id": "llama3.2-1b-q4",
+      "tier": "eco",
+      "name": "Ultra-Schnell · Eco (Llama 3.2 · 1 Mrd.)",
+      "description": "Minimale Wartezeit, ideal für 4-GB-Geräte wie das Galaxy A13 als Dauer-Display. Kurze Antworten und einfache Fragen; Befehle in freier Sprache klappen meist.",
+      "url": "https://huggingface.co/bartowski/Llama-3.2-1B-Instruct-GGUF/resolve/main/Llama-3.2-1B-Instruct-Q4_K_M.gguf",
+      "fileName": "Llama-3.2-1B-Instruct-Q4_K_M.gguf",
+      "sizeMb": 808,
+      "minRamGb": 2.5,
+      "template": "LLAMA3",
+      "license": "Llama 3.2 Community License",
+      "maxTokens": 2048,
       "commands": true
     },
     {
-      "id": "qwen2.5-0.5b",
-      "name": "Qwen 2.5 · 0,5 Mrd. (schnell)",
-      "description": "Sehr schnell und sparsam, für kurze Fragen und Smalltalk. Weniger Allgemeinwissen, einfacheres Deutsch.",
-      "url": "https://huggingface.co/litert-community/Qwen2.5-0.5B-Instruct/resolve/main/Qwen2.5-0.5B-Instruct_multi-prefill-seq_q8_ekv1280.task",
-      "fileName": "Qwen2.5-0.5B-Instruct_multi-prefill-seq_q8_ekv1280.task",
-      "sizeMb": 550,
-      "minRamGb": 2.0,
+      "id": "qwen2.5-1.5b-q4",
+      "tier": "standard",
+      "name": "Smart · Standard (Qwen 2.5 · 1,5 Mrd.)",
+      "description": "Ausgewogen: besseres Deutsch und zuverlässigere Konnektor-Steuerung. Läuft auch auf 4 GB RAM noch flüssig.",
+      "url": "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf",
+      "fileName": "qwen2.5-1.5b-instruct-q4_k_m.gguf",
+      "sizeMb": 1120,
+      "minRamGb": 3.3,
       "template": "CHATML",
       "license": "Apache-2.0",
-      "maxTokens": 1280,
-      "commands": false
+      "maxTokens": 2048,
+      "commands": true
+    },
+    {
+      "id": "qwen2.5-3b-q4",
+      "tier": "pro",
+      "name": "Pro (Qwen 2.5 · 3 Mrd.)",
+      "description": "Am schlauesten: mehr Allgemeinwissen und sicheres Verstehen. Empfohlen ab 6–8 GB echtem RAM (Haupt-Smartphone).",
+      "url": "https://huggingface.co/Qwen/Qwen2.5-3B-Instruct-GGUF/resolve/main/qwen2.5-3b-instruct-q4_k_m.gguf",
+      "fileName": "qwen2.5-3b-instruct-q4_k_m.gguf",
+      "sizeMb": 2100,
+      "minRamGb": 5.0,
+      "template": "CHATML",
+      "license": "Qwen Research License",
+      "maxTokens": 4096,
+      "commands": true
     }
   ]
 }

@@ -24,7 +24,7 @@ data class ChatMessage(
 
 /** Knopf unter einer Chat-Nachricht. */
 data class ChatAction(val label: String, val kind: Kind, val target: String = "") {
-    enum class Kind { OPEN_CONNECTOR, OPEN_STORE, GRANT_PERMISSION }
+    enum class Kind { OPEN_CONNECTOR, OPEN_STORE, GRANT_PERMISSION, ACTIVATE_SKILL }
 }
 
 /**

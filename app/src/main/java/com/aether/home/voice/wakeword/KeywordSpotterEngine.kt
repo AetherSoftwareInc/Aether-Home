@@ -26,6 +26,9 @@ import kotlinx.coroutines.withContext
  */
 class KeywordSpotterEngine(private val context: Context) {
 
+    /** Bevorzugtes Mikrofon (Box-Modus: immer das eingebaute, siehe AudioRouter). */
+    @Volatile var preferredInput: () -> android.media.AudioDeviceInfo? = { null }
+
     @Volatile private var spotter: KeywordSpotter? = null
     @Volatile private var failed: String? = null
     private var builtThreshold = -1f
@@ -93,6 +96,8 @@ class KeywordSpotterEngine(private val context: Context) {
             return@withContext false
         }
         if (record.state != AudioRecord.STATE_INITIALIZED) { record.release(); return@withContext false }
+        // Eingebautes Mikrofon erzwingen, auch wenn eine Bluetooth-Box verbunden ist (kein SCO/HFP).
+        preferredInput()?.let { runCatching { record.setPreferredDevice(it) } }
         val stream = kws.createStream("")
         val chunk = ShortArray(SAMPLE_RATE / 10) // 100 ms
         val floats = FloatArray(chunk.size)

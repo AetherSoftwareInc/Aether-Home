@@ -276,6 +276,29 @@ class ImageIndex(
         }.getOrNull()
     }
 
+    /**
+     * „Was siehst du?“: klassifiziert ein einzelnes Kamerabild (lädt das kleine Bildmodell bei Bedarf einmalig).
+     * Gibt (Label, Wahrscheinlichkeit) und die komplette Labelliste zurück – oder einen Fehlertext.
+     */
+    suspend fun classifyBitmap(bitmap: Bitmap, modelUrl: String): Result<Pair<List<Pair<String, Float>>, List<String>>> = withContext(Dispatchers.Default) {
+        runCatching {
+            if (!modelInstalled) downloadModel(modelUrl)?.let { error(it) }
+            val classifier = Classifier(modelFile()!!, labels(), threads = 2)
+            try {
+                // Mittig quadratisch zuschneiden, dann auf die Eingangsgröße skalieren.
+                val side = minOf(bitmap.width, bitmap.height)
+                val square = Bitmap.createBitmap(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side)
+                val scaled = Bitmap.createScaledBitmap(square, classifier.inputSize, classifier.inputSize, true)
+                val top = classifier.classify(scaled).map { it.n to it.p }
+                if (scaled !== square) scaled.recycle()
+                if (square !== bitmap) square.recycle()
+                top to labels()
+            } finally {
+                classifier.close()
+            }
+        }
+    }
+
     /** Dünner Wrapper um TensorFlow Lite – erkennt quantisierte (uint8) und Float-Modelle automatisch. */
     private class Classifier(model: File, private val labels: List<String>, threads: Int) {
         private val interpreter = Interpreter(model, Interpreter.Options().setNumThreads(threads.coerceIn(1, 4)))

@@ -63,7 +63,8 @@ class CommandMatcher(entries: List<Entry>) {
             val tokens = tokenize(e.utterance.trim().lowercase())
             if (tokens.isEmpty()) return null
             tokens.forEachIndexed { i, t ->
-                val sep = if (i == 0) "" else "\\s+"
+                // Wörter dürfen auch durch Komma & Co. getrennt sein („Schau mal, was ist das?“ – so liefert es die Spracherkennung).
+                val sep = if (i == 0) "" else "[,;:]?\\s+"
                 when {
                     t.startsWith("{") -> {
                         slots += t.removeSurrounding("{", "}")
@@ -85,7 +86,7 @@ class CommandMatcher(entries: List<Entry>) {
                 }
             }
             if (literal == 0) return null // reine Platzhalter-Muster würden alles treffen
-            val pattern = sb.toString().replace("\\s*\\s+", "\\s*")
+            val pattern = sb.toString().replace("\\s*[,;:]?\\s+", "[,;:]?\\s*")
             return Compiled(e, Regex(pattern, setOf(RegexOption.IGNORE_CASE)), slots, literal)
         }
 

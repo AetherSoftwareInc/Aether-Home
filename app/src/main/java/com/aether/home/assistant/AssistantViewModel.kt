@@ -31,6 +31,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import com.aether.home.core.ai.ConversationEnd
+import com.aether.home.core.ai.FastPath
 import com.aether.home.core.media.RadioCommand
 import com.aether.home.core.media.RadioParser
 import com.aether.home.core.ai.FollowUpResolver
@@ -86,10 +87,14 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
     @Volatile private var inConversation = false
     private var conversationTurns = 0
     private var awaitingRadio = false
+    /** Vorgeschlagener Skill (Id) + ursprüngliche Anfrage, die danach ausgeführt wird. */
+    private var awaitingSkill: Pair<String, String>? = null
 
     init {
         viewModelScope.launch {
             c.wakeWord.events.collect { event ->
+                // Barge-In per Stimme: „Aether“ während Aether spricht unterbricht sofort (abschaltbar).
+                if (_status.value == AssistantStatus.SPEAKING && !c.settings.current().bargeInByVoice) return@collect
                 c.idle.onUserActivity() // beendet ggf. den Bildschirmschoner
                 c.presence.onUserActivity()
                 val command = event.command
@@ -184,6 +189,14 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
         lastUserResolved = resolved
 
         if (handleAwaiting(clean)) return false
+        awaitingSkill?.let { (id, original) ->
+            awaitingSkill = null
+            when {
+                confirmWords.any { clean.equals(it, ignoreCase = true) } || Regex("^(ja|jo|klar|gerne?)\\b", RegexOption.IGNORE_CASE).containsMatchIn(clean) -> { activateSkill(id, original); return false }
+                cancelWords.any { clean.equals(it, ignoreCase = true) } || Regex("^(nein|nee|lieber nicht)\\b", RegexOption.IGNORE_CASE).containsMatchIn(clean) -> { reply("Okay, dann nicht."); return false }
+                else -> Unit // neue Anfrage – normal weiter
+            }
+        }
         if (awaitingRadio) {
             awaitingRadio = false
             if (cancelWords.none { clean.equals(it, ignoreCase = true) }) { handleRadio(RadioCommand.Play(clean)); return false }
@@ -195,6 +208,16 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
         }
         c.householdAssistant.handle(resolved)?.let { r -> replyHousehold(r); return false }
         RadioParser.parse(resolved)?.let { cmd -> handleRadio(cmd); return false }
+        // Fast-Path „Stopp“: sofort Ruhe (Sprachausgabe + Radio), ohne KI.
+        if (FastPath.isStop(clean) && _pending.value == null && awaiting == null) {
+            c.voice.stop()
+            c.llm.cancel()
+            if (c.radio.ui.value.playing) c.radio.stop()
+            inConversation = false
+            append(ChatMessage.Role.NOTICE, "Gestoppt.")
+            _status.value = AssistantStatus.IDLE
+            return true
+        }
         if (cancelWords.any { clean.equals(it, ignoreCase = true) } && _pending.value != null) {
             cancelPending(); return false
         }
@@ -202,6 +225,17 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
             confirmPending(); return false
         }
         if (handleConnectorCommand(resolved)) return false
+        // Fehlender/ausgeschalteter Skill? Gezielt anbieten statt die KI raten zu lassen.
+        c.connectors.suggestSkill(resolved)?.let { sug ->
+            awaitingSkill = sug.connectorId to resolved
+            val q = if (sug.installed) "Dafür brauche ich den Skill „${sug.name}“ – soll ich ihn aktivieren?"
+            else "Dafür brauche ich den Skill „${sug.name}“ – soll ich ihn herunterladen und aktivieren?"
+            append(ChatMessage.Role.AETHER, q, ChatAction(if (sug.installed) "Aktivieren" else "Herunterladen & aktivieren", ChatAction.Kind.ACTIVATE_SKILL, sug.connectorId))
+            lastReply = q
+            _status.value = AssistantStatus.IDLE
+            speak(q)
+            return false
+        }
         val aiActive = c.ai.active() != null
         c.brain.known(resolved, aiAvailable = aiActive)?.let { reply(it); return false }
         if (aiActive && answerWithAi(clean, resolved)) return false
@@ -522,6 +556,33 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
     }
 
     fun stopSpeaking() = c.voice.stop()
+
+    /** Barge-In: Tippen während Aether spricht/nachdenkt → sofort still und wieder zuhören. */
+    fun bargeIn() {
+        val st = _status.value
+        if (st != AssistantStatus.SPEAKING && st != AssistantStatus.THINKING) return
+        inConversation = true
+        startVoiceInput(followUp = true)
+    }
+
+    /** Skill installieren/aktivieren (Knopf oder „ja“) und die ursprüngliche Anfrage gleich ausführen. */
+    fun activateSkill(id: String, original: String? = null) {
+        val request = original ?: awaitingSkill?.takeIf { it.first == id }?.second
+        awaitingSkill = null
+        viewModelScope.launch {
+            _status.value = AssistantStatus.THINKING
+            val err = c.connectors.activate(id)
+            val name = c.connectors.get(id)?.manifest?.name ?: id
+            if (err != null) {
+                _status.value = AssistantStatus.IDLE
+                reply("„$name“ konnte nicht aktiviert werden: $err")
+                return@launch
+            }
+            append(ChatMessage.Role.NOTICE, "„$name“ ist aktiv – sofort nutzbar.")
+            _status.value = AssistantStatus.IDLE
+            if (request != null) submit(request) else reply("Fertig, „$name“ ist aktiviert.")
+        }
+    }
 
     private fun append(role: ChatMessage.Role, text: String, action: ChatAction? = null) {
         // Verlauf begrenzen: konstanter Speicherbedarf, auch bei langem Betrieb als Wand-Display.

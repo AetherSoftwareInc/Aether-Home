@@ -85,6 +85,10 @@ class WakeWordController(
 ) {
     private val source = AndroidSpeechSource(context)
     val spotter = KeywordSpotterEngine(context)
+
+    /** Mikrofon-Routing (Box-/Kopfhörer-Modus); wird vom AppContainer gesetzt. */
+    @Volatile var audioRouter: com.aether.home.voice.AudioRouter? = null
+        set(value) { field = value; spotter.preferredInput = { value?.preferredInput() } }
     private val runLock = Mutex()
 
     /** Wird aufgerufen, wenn das Wake-Word erkannt wurde, während Aether nicht sichtbar ist. */
@@ -162,6 +166,7 @@ class WakeWordController(
         if (!hasMicPermission()) return CaptureResult.NoPermission
         if (!withContext(Dispatchers.Main) { source.isAvailable }) return CaptureResult.Unavailable
         paused.value = true
+        audioRouter?.beginCapture()
         try {
             return mutex.withLock {
                 delay(150) // dem Recognizer nach einem Abbruch kurz Zeit geben
@@ -171,6 +176,7 @@ class WakeWordController(
                 }
             }
         } finally {
+            audioRouter?.endCapture()
             paused.value = false
         }
     }

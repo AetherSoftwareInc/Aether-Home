@@ -2,6 +2,8 @@ package com.aether.home.ai
 
 import com.aether.home.connectors.ConnectorRepository
 import com.aether.home.core.ai.ChatTemplate
+import com.aether.home.core.ai.DeviceProfile
+import com.aether.home.core.ai.LlmTuning
 import com.aether.home.core.ai.CommandExtractor
 import com.aether.home.core.ai.HistoryWindow
 import com.aether.home.core.ai.LocalModel
@@ -21,6 +23,7 @@ import java.util.Locale
  * den die bewährten Befehle (Timer, Konnektoren …) dann ausführen.
  */
 class AiAssistant(
+    private val context: android.content.Context,
     private val models: ModelManager,
     val llm: LocalLlm,
     private val settings: SettingsRepository,
@@ -37,8 +40,18 @@ class AiAssistant(
         return if (models.isInstalled(m)) m to models.fileFor(m) else null
     }
 
+    /** Kontextgröße/Threads/Antwortlänge passend zu Gerät, Modellstufe und Einstellungen. */
+    suspend fun tuning(model: LocalModel): LlmTuning {
+        val s = settings.current()
+        val hw = Hardware.info(context)
+        val tier = model.modelTier ?: DeviceProfile.recommendedTier(hw)
+        val t = DeviceProfile.tuning(hw, tier, brief = s.detailLevel == DetailLevel.BRIEF, contextOverride = s.aiContextSize, threadsOverride = s.aiThreads)
+        // Importierte Modelle (MediaPipe) haben ihre eigene feste Kontextgröße.
+        return if (model.isGguf) t else t.copy(contextSize = model.maxTokens)
+    }
+
     suspend fun preload() {
-        active()?.let { (m, f) -> llm.preload(m, f) }
+        active()?.let { (m, f) -> llm.preload(m, f, tuning(m)) }
     }
 
     private fun abilities(): List<String> {
@@ -72,14 +85,15 @@ class AiAssistant(
             abilities = abilities(),
         )
         val template = ChatTemplate.parse(s.aiTemplateOverride.ifBlank { model.template })
-        // Budget: ca. 4 Zeichen pro Token, Platz für System-Anweisung und Antwort lassen.
-        val budget = ((model.maxTokens - 350) * 3).coerceIn(600, 4000) - system.length.coerceAtMost(1500)
+        val tuning = tuning(model)
+        // Budget: ca. 3 Zeichen pro Token (Deutsch), Platz für System-Anweisung und Antwort lassen.
+        val budget = ((tuning.contextSize - tuning.maxResponseTokens - 120) * 3 - system.length).coerceIn(400, 9000)
         val turns = HistoryWindow.fit(history + Turn(true, input), maxChars = budget.coerceAtLeast(400))
         val prompt = template.format(system, turns)
 
         val stream = SentenceStream()
         var commandSeen = false
-        val raw = llm.generate(model, file, prompt, temperature = if (s.detailLevel == DetailLevel.BRIEF) 0.4f else 0.6f) { partial ->
+        val raw = llm.generate(model, file, prompt, tuning, temperature = if (s.detailLevel == DetailLevel.BRIEF) 0.4f else 0.6f) { partial ->
             val cleaned = template.clean(partial)
             if (cleaned.trimStart().startsWith("<") || CommandExtractor.hasOpenTag(cleaned) || "<befehl" in cleaned.lowercase()) {
                 commandSeen = true
