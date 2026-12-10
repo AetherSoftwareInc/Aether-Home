@@ -35,6 +35,9 @@ class ActivityBridge(private val appContext: Context) {
 
     val activity: ComponentActivity? get() = ref?.get()
 
+    /** true, solange Aether sichtbar ist (zwischen onStart und onStop). */
+    @Volatile var visible: Boolean = false
+
     fun attach(activity: ComponentActivity) {
         ref = WeakReference(activity)
     }

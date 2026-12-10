@@ -31,7 +31,9 @@ import com.aether.home.ui.onboarding.LegalTexts
 import com.aether.home.ui.onboarding.OnboardingScreen
 import com.aether.home.ui.screensaver.ScreensaverScreen
 import com.aether.home.system.UiEvent
+import com.aether.home.ui.home.HouseholdScreen
 import com.aether.home.ui.home.MiniDashboard
+import com.aether.home.ui.home.RingingOverlay
 import com.aether.home.ui.home.SleepOverlay
 import com.aether.home.ui.settings.SettingsScreen
 import com.aether.home.ui.store.StoreScreen
@@ -40,8 +42,8 @@ import com.aether.home.ui.theme.AetherColors
 import com.aether.home.ui.theme.AetherTheme
 import kotlinx.coroutines.launch
 
-private enum class Screen { HOME, SETTINGS, STORE }
-private enum class Route { LEGAL, HOME, SETTINGS, STORE }
+private enum class Screen { HOME, SETTINGS, STORE, HOUSEHOLD }
+private enum class Route { LEGAL, HOME, SETTINGS, STORE, HOUSEHOLD }
 
 /**
  * Wurzel der UI. Bewusst ohne Navigation-Library: drei Routen + Overlay reichen,
@@ -54,6 +56,7 @@ fun AetherRoot(container: AppContainer) {
     val isIdle by container.idle.isIdle.collectAsStateWithLifecycle()
     val inPip by container.bridge.inPip.collectAsStateWithLifecycle()
     val presence by container.presence.ui.collectAsStateWithLifecycle()
+    val ringing by container.household.ringing.collectAsStateWithLifecycle()
 
     // Respektiert "Animationen entfernen" aus den Android-Bedienungshilfen.
     val context = LocalContext.current
@@ -67,7 +70,7 @@ fun AetherRoot(container: AppContainer) {
     CompositionLocalProvider(LocalAppContainer provides container, LocalPowerProfile provides profile) {
         AetherTheme {
             // Im Ruhemodus darf das Display ausgehen (System-Timeout), sonst nach Energieprofil.
-            KeepScreenOn(profile.keepScreenOn && !presence.sleeping)
+            KeepScreenOn((profile.keepScreenOn && !presence.sleeping) || ringing.isNotEmpty())
             if (inPip) {
                 // Bild-im-Bild: nur das Mini-Dashboard (Uhr, Wetter) – die gestartete App läuft im Vordergrund.
                 MiniDashboard()
@@ -95,6 +98,7 @@ fun AetherRoot(container: AppContainer) {
                             needsConsent || legalOpen -> Route.LEGAL
                             screen == Screen.SETTINGS -> Route.SETTINGS
                             screen == Screen.STORE -> Route.STORE
+                            screen == Screen.HOUSEHOLD -> Route.HOUSEHOLD
                             else -> Route.HOME
                         }
                         AnimatedContent(
@@ -115,7 +119,9 @@ fun AetherRoot(container: AppContainer) {
                                     onOpenSettings = { screen = Screen.SETTINGS },
                                     onOpenLegal = { legalOpen = true },
                                     onOpenStore = { id -> storeTarget = id; screen = Screen.STORE },
+                                    onOpenHousehold = { screen = Screen.HOUSEHOLD },
                                 )
+                                Route.HOUSEHOLD -> HouseholdScreen(onBack = { screen = Screen.HOME })
                                 Route.SETTINGS -> SettingsScreen(
                                     onBack = { screen = Screen.HOME },
                                     onOpenLegal = { legalOpen = true },
@@ -145,6 +151,9 @@ fun AetherRoot(container: AppContainer) {
                         ) {
                             SleepOverlay(onWake = { container.presence.wake(); container.idle.onUserActivity() })
                         }
+
+                        // Timer/Wecker/Erinnerung klingelt: über allem (auch über Schoner und Ruhemodus).
+                        if (!needsConsent) RingingOverlay()
                     }
                 }
             }

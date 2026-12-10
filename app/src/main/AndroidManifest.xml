@@ -7,6 +7,16 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" /> <!-- Wake-Word im Hintergrund -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />      <!-- Wecker neu planen, Autostart -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Exakte Timer/Wecker: bis Android 12 SCHEDULE_EXACT_ALARM, ab Android 13 USE_EXACT_ALARM (Wecker-Funktion) -->
+    <uses-permission
+        android:name="android.permission.SCHEDULE_EXACT_ALARM"
+        android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />  <!-- Wecker auf dem Sperrbildschirm -->
 
     <!-- Laufzeit-Berechtigungen – ALLE optional, werden erst angefragt, wenn eine Funktion sie braucht.
          Übersicht & Verwaltung: Einstellungen → Berechtigungen (PermissionsSection.kt) -->
@@ -20,7 +30,7 @@
     <uses-permission
         android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />                                             <!-- Lokale Bildersuche (bis Android 12) -->
-    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />     <!-- Hinweis während Kamera-Erkennung -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />     <!-- Timer/Wecker klingeln, Hinweise der Dienste -->
     <!-- Spezial-Freigaben (in den Android-Einstellungen): -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" /> <!-- Auto-Update der App -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />     <!-- Dashboard nach Abwesenheit nach vorne holen -->
@@ -119,6 +129,44 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Dashboard-Modus: „Aether als Startbildschirm“. Standardmäßig AUS, wird in den
+             Einstellungen (Dashboard-Modus) per PackageManager eingeschaltet. -->
+        <activity-alias
+            android:name=".HomeAlias"
+            android:enabled="false"
+            android:exported="true"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- Wake-Word im Hintergrund (nur wenn in den Einstellungen eingeschaltet). -->
+        <service
+            android:name=".voice.wakeword.ListeningService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
+
+        <!-- Timer, Wecker, Erinnerungen: geplante Zeitpunkte + Stopp/Schlummern. -->
+        <receiver
+            android:name=".household.HouseholdReceiver"
+            android:exported="false" />
+
+        <!-- Nach Neustart/Update/Zeitumstellung: neu planen, optional Dashboard starten. -->
+        <receiver
+            android:name=".system.BootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
 
         <!-- Anwesenheitserkennung: läuft nur, wenn im App-Starter-Konnektor eingeschaltet. -->
         <service

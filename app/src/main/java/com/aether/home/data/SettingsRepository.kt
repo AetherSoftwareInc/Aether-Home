@@ -74,6 +74,13 @@ data class AppSettings(
     val lastConnectorCheckMs: Long = 0L,
     /** Leer = Standardquellen aus BuildConfig.STORE_INDEX_URLS. */
     val storeUrlOverride: String = "",
+    // ── seit 0.3.0: Dauerbetrieb ──
+    /** Wake-Word auch hören, wenn andere Apps im Vordergrund sind (Vordergrund-Dienst mit Mikrofon). */
+    val wakeWordBackground: Boolean = false,
+    /** Empfindlichkeit des Offline-Keyword-Spotters 1 (streng) … 5 (empfindlich). */
+    val wakeSensitivity: Int = 3,
+    /** Nach dem Einschalten des Geräts automatisch starten. */
+    val autostartOnBoot: Boolean = false,
 )
 
 /** Alle Einstellungen lokal in DataStore – keine Cloud-Synchronisierung, kein Tracking. */
@@ -104,6 +111,9 @@ class SettingsRepository(private val context: Context) {
         val LAST_APP_CHECK = longPreferencesKey("last_app_update_check")
         val LAST_CONNECTOR_CHECK = longPreferencesKey("last_connector_check")
         val STORE_URL = stringPreferencesKey("store_url_override")
+        val WAKE_BACKGROUND = booleanPreferencesKey("wake_background")
+        val WAKE_SENSITIVITY = intPreferencesKey("wake_sensitivity")
+        val AUTOSTART = booleanPreferencesKey("autostart_on_boot")
     }
 
     private inline fun <reified E : Enum<E>> Preferences.enum(key: Preferences.Key<String>, default: E): E =
@@ -137,6 +147,9 @@ class SettingsRepository(private val context: Context) {
                 lastAppUpdateCheckMs = p[Keys.LAST_APP_CHECK] ?: d.lastAppUpdateCheckMs,
                 lastConnectorCheckMs = p[Keys.LAST_CONNECTOR_CHECK] ?: d.lastConnectorCheckMs,
                 storeUrlOverride = p[Keys.STORE_URL] ?: d.storeUrlOverride,
+                wakeWordBackground = p[Keys.WAKE_BACKGROUND] ?: d.wakeWordBackground,
+                wakeSensitivity = (p[Keys.WAKE_SENSITIVITY] ?: d.wakeSensitivity).coerceIn(1, 5),
+                autostartOnBoot = p[Keys.AUTOSTART] ?: d.autostartOnBoot,
             )
         }
         .distinctUntilChanged()
@@ -163,6 +176,9 @@ class SettingsRepository(private val context: Context) {
     suspend fun markAppUpdateCheck(ms: Long) = edit { it[Keys.LAST_APP_CHECK] = ms }
     suspend fun markConnectorCheck(ms: Long) = edit { it[Keys.LAST_CONNECTOR_CHECK] = ms }
     suspend fun setStoreUrlOverride(url: String) = edit { it[Keys.STORE_URL] = url }
+    suspend fun setWakeWordBackground(on: Boolean) = edit { it[Keys.WAKE_BACKGROUND] = on }
+    suspend fun setWakeSensitivity(level: Int) = edit { it[Keys.WAKE_SENSITIVITY] = level.coerceIn(1, 5) }
+    suspend fun setAutostartOnBoot(on: Boolean) = edit { it[Keys.AUTOSTART] = on }
 
     suspend fun setLocation(latitude: Double, longitude: Double, name: String) = edit {
         it[Keys.LAT] = latitude

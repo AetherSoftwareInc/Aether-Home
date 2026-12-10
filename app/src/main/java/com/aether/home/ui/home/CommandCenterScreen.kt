@@ -88,11 +88,11 @@ private val WD: DateTimeFormatter = DateTimeFormatter.ofPattern("EE", Locale.GER
 /**
  * Hauptbildschirm im Querformat:
  *  ┌ Statusleiste (Menü links · Status-Pills · Uhr rechts) ─────────────────────────┐
- *  │ Assistent (Chat, Mikrofon, Bestätigungen)   │ Wetter │ Nachrichten │ Store/Schoner │
+ *  │ Assistent (Chat, Mikrofon, Bestätigungen)   │ Wetter │ Timer & Listen · Nachrichten │ Store/Schoner │
  *  └─────────────────────────────────────────────┴────────────────────────────────────┘
  */
 @Composable
-fun CommandCenterScreen(onOpenSettings: () -> Unit, onOpenLegal: () -> Unit, onOpenStore: (String?) -> Unit) {
+fun CommandCenterScreen(onOpenSettings: () -> Unit, onOpenLegal: () -> Unit, onOpenStore: (String?) -> Unit, onOpenHousehold: () -> Unit) {
     val c = LocalAppContainer.current
     val vm: AssistantViewModel = viewModel(factory = AssistantViewModel.factory(c))
     val online by c.connectivity.isOnline.collectAsStateWithLifecycle()
@@ -106,9 +106,12 @@ fun CommandCenterScreen(onOpenSettings: () -> Unit, onOpenLegal: () -> Unit, onO
         ) {
             AssistantPanel(vm, Modifier.weight(1.3f).fillMaxHeight(), onOpenConnector = onOpenStore)
             Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
-                WeatherTile(Modifier.weight(1.05f).fillMaxWidth())
-                NewsTile(Modifier.weight(1f).fillMaxWidth())
-                Row(Modifier.weight(0.62f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
+                WeatherTile(Modifier.weight(1f).fillMaxWidth())
+                Row(Modifier.weight(1.05f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
+                    HouseholdTile(Modifier.weight(1.1f).fillMaxHeight(), onOpen = onOpenHousehold)
+                    NewsTile(Modifier.weight(1f).fillMaxHeight())
+                }
+                Row(Modifier.weight(0.55f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
                     StoreTile(Modifier.weight(1f).fillMaxHeight()) { onOpenStore(null) }
                     QuickTile(Modifier.weight(1f).fillMaxHeight(), Icons.Rounded.Wallpaper, "Bildschirmschoner", "20 Karten") { c.idle.showScreensaverNow() }
                 }

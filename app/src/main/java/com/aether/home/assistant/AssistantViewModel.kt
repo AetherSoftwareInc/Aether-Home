@@ -13,6 +13,11 @@ import com.aether.home.core.settings.ActionDecision
 import com.aether.home.core.settings.ActionPolicy
 import com.aether.home.core.settings.Proactivity
 import com.aether.home.di.AppContainer
+import com.aether.home.household.HouseholdAssistant
+import com.aether.home.household.HouseholdNotifications
+import com.aether.home.household.RingKind
+import android.Manifest
+import android.os.Build
 import com.aether.home.voice.wakeword.CaptureResult
 import com.aether.home.voice.wakeword.describe
 import kotlinx.coroutines.CancellationException
@@ -67,6 +72,7 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
     private var awaiting: Triple<PendingAction, ActionParam, List<ActionParam>>? = null
 
     private var job: Job? = null
+    private var notificationsAsked = false
 
     init {
         viewModelScope.launch {
@@ -81,6 +87,18 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
             c.voice.speaking.collect { speaking ->
                 if (speaking) _status.value = AssistantStatus.SPEAKING
                 else if (_status.value == AssistantStatus.SPEAKING) _status.value = AssistantStatus.IDLE
+            }
+        }
+        // Klingelt etwas, zeigt der Chat es an; Erinnerungen werden zusätzlich vorgelesen.
+        viewModelScope.launch {
+            var seen = emptySet<String>()
+            c.household.ringing.collect { list ->
+                list.filter { it.id + it.sinceMs !in seen }.forEach { r ->
+                    c.idle.onUserActivity()
+                    append(ChatMessage.Role.NOTICE, "${r.title}: ${r.text}")
+                    if (r.kind == RingKind.REMINDER) speak("Erinnerung: ${r.text}")
+                }
+                seen = list.map { it.id + it.sinceMs }.toSet()
             }
         }
         // Konnektor-Updates melden („Neu: …“) – je nach Proaktivität.
@@ -123,6 +141,7 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
             _status.value = AssistantStatus.THINKING
             try {
                 if (handleAwaiting(clean)) return@launch
+                c.householdAssistant.handle(clean)?.let { r -> replyHousehold(r); return@launch }
                 if (cancelWords.any { clean.equals(it, ignoreCase = true) } && _pending.value != null) {
                     cancelPending(); return@launch
                 }
@@ -139,6 +158,18 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
             } finally {
                 if (_status.value == AssistantStatus.THINKING) _status.value = AssistantStatus.IDLE
             }
+        }
+    }
+
+    private suspend fun replyHousehold(r: HouseholdAssistant.Reply) {
+        _messages.update { (it + ChatMessage(nextId++, ChatMessage.Role.AETHER, r.text, r.lines)).takeLast(MAX_HISTORY) }
+        _status.value = AssistantStatus.IDLE
+        speak(r.text + if (r.lines.isNotEmpty() && r.lines.size <= 6) " " + r.lines.joinToString(". ") else "")
+        if (r.wantsNotifications && !notificationsAsked && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !HouseholdNotifications.canPost(c.appContext)) {
+            notificationsAsked = true
+            val msg = "Damit es auch klingelt, wenn Aether im Hintergrund ist, brauche ich die Freigabe für Benachrichtigungen."
+            _permission.value = PermissionRequest(Manifest.permission.POST_NOTIFICATIONS, msg, null)
+            append(ChatMessage.Role.NOTICE, msg, ChatAction("Erlauben", ChatAction.Kind.GRANT_PERMISSION, Manifest.permission.POST_NOTIFICATIONS))
         }
     }
 

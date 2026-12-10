@@ -114,9 +114,13 @@ abstract class PrepareSherpaOnnx : DefaultTask() {
     @get:Input abstract val version: Property<String>
     @get:Input abstract val abis: ListProperty<String>
     @get:InputFile abstract val stubSource: RegularFileProperty
+    @get:InputFile abstract val kwsStubSource: RegularFileProperty
+    @get:Input abstract val kwsModel: Property<String>
+    @get:Input abstract val kwsKeywords: Property<String>
     @get:Internal abstract val workDir: DirectoryProperty
     @get:OutputDirectory abstract val jniDir: DirectoryProperty
     @get:OutputDirectory abstract val srcDir: DirectoryProperty
+    @get:OutputDirectory abstract val assetsDir: DirectoryProperty
     @get:Inject abstract val archives: ArchiveOperations
     @get:Inject abstract val fs: FileSystemOperations
 
@@ -125,6 +129,8 @@ abstract class PrepareSherpaOnnx : DefaultTask() {
         val jni = jniDir.get().asFile.apply { deleteRecursively(); mkdirs() }
         val src = srcDir.get().asFile.apply { deleteRecursively(); mkdirs() }
         val target = File(src, "com/k2fsa/sherpa/onnx/Tts.kt").apply { parentFile.mkdirs() }
+        val kwsTarget = File(target.parentFile, "Kws.kt")
+        val assets = assetsDir.get().asFile.apply { deleteRecursively(); mkdirs() }
         val work = workDir.get().asFile.apply { mkdirs() }
         val v = version.get().removePrefix("v")
         try {
@@ -154,12 +160,66 @@ abstract class PrepareSherpaOnnx : DefaultTask() {
                 ?: throw GradleException("Tts.kt für v$v nicht gefunden")
             tts.copyTo(target, overwrite = true)
             logger.lifecycle("sherpa-onnx v$v eingebunden ($copied native Bibliotheken für ${abis.get()})")
+            prepareKeywordSpotter(v, work, src, assets, kwsTarget)
         } catch (e: Exception) {
             jni.deleteRecursively()
             jni.mkdirs()
             stubSource.get().asFile.copyTo(target, overwrite = true)
+            useKwsStub(src, assets, kwsTarget)
             logger.warn("WARNUNG: sherpa-onnx v$v konnte nicht geladen werden (${e.message}). Platzhalter eingebaut – neuronale Stimmen sind deaktiviert.")
         }
+    }
+
+    /**
+     * Offline-Wake-Word: Kotlin-API des Keyword-Spotters + kleines Modell (int8, ca. 5 MB) als Asset.
+     * Schlägt das fehl, bleibt die App funktionsfähig (Platzhalter, Wake-Word über die System-Spracherkennung).
+     */
+    private fun prepareKeywordSpotter(v: String, work: File, src: File, assets: File, kwsTarget: File) {
+        try {
+            val pkg = File(src, "com/k2fsa/sherpa/onnx")
+            for (name in listOf("KeywordSpotter", "OnlineRecognizer", "OnlineStream", "FeatureConfig", "HomophoneReplacerConfig")) {
+                val cached = File(work, "$name-$v.kt")
+                if (!cached.exists() || cached.length() < 50) {
+                    download("https://raw.githubusercontent.com/k2-fsa/sherpa-onnx/v$v/sherpa-onnx/kotlin-api/$name.kt", cached)
+                }
+                cached.copyTo(File(pkg, "$name.kt"), overwrite = true)
+            }
+            val model = kwsModel.get()
+            val archive = File(work, "$model.tar.bz2")
+            if (!archive.exists() || archive.length() < 1_000_000) {
+                download("https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/$model.tar.bz2", archive)
+            }
+            val out = File(assets, "kws").apply { mkdirs() }
+            val unpacked = File(work, "kws-unpacked")
+            if (!unpacked.exists()) {
+                fs.copy {
+                    from(archives.tarTree(archives.bzip2(archive)))
+                    include("**/*.int8.onnx", "**/tokens.txt")
+                    into(unpacked)
+                }
+            }
+            val files = unpacked.walkTopDown().filter { it.isFile }.toList()
+            fun pick(prefix: String) = files.firstOrNull { it.name.startsWith(prefix) && it.name.endsWith(".int8.onnx") }
+                ?: throw GradleException("$prefix*.int8.onnx fehlt im KWS-Modell")
+            pick("encoder").copyTo(File(out, "encoder.onnx"), overwrite = true)
+            pick("decoder").copyTo(File(out, "decoder.onnx"), overwrite = true)
+            pick("joiner").copyTo(File(out, "joiner.onnx"), overwrite = true)
+            (files.firstOrNull { it.name == "tokens.txt" } ?: throw GradleException("tokens.txt fehlt im KWS-Modell"))
+                .copyTo(File(out, "tokens.txt"), overwrite = true)
+            File(out, "keywords.txt").writeText(kwsKeywords.get().split("/").joinToString("\n", postfix = "\n"))
+            kwsTarget.delete()
+            logger.lifecycle("Offline-Wake-Word eingebunden ($model)")
+        } catch (e: Exception) {
+            useKwsStub(src, assets, kwsTarget)
+            logger.warn("WARNUNG: Offline-Wake-Word konnte nicht geladen werden (${e.message}). Platzhalter eingebaut.")
+        }
+    }
+
+    private fun useKwsStub(src: File, assets: File, kwsTarget: File) {
+        val pkg = File(src, "com/k2fsa/sherpa/onnx")
+        listOf("KeywordSpotter", "OnlineRecognizer", "OnlineStream", "FeatureConfig", "HomophoneReplacerConfig").forEach { File(pkg, "$it.kt").delete() }
+        File(assets, "kws").deleteRecursively()
+        kwsStubSource.get().asFile.copyTo(kwsTarget, overwrite = true)
     }
 
     private fun download(url: String, out: File) {
@@ -199,9 +259,17 @@ val prepareSherpaOnnx = tasks.register<PrepareSherpaOnnx>("prepareSherpaOnnx") {
     version.set(providers.gradleProperty("sherpaOnnxVersion").orElse("1.12.10"))
     abis.set(supportedAbis)
     stubSource.set(layout.projectDirectory.file("sherpa/TtsStub.kt.txt"))
+    kwsStubSource.set(layout.projectDirectory.file("sherpa/KwsStub.kt.txt"))
+    kwsModel.set("sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01")
+    // Schreibweisen von „Aether“ als BPE-Token des englischen Modells (deutsch „Äther“ klingt wie ETHER/ETER).
+    kwsKeywords.set(
+        listOf("▁A E THER", "▁E THER", "▁E A THER", "▁A I THER", "▁A Y THER", "▁E E THER", "▁A E TER", "▁E TER", "▁E A TER", "▁A Y TER")
+            .joinToString("/") { "$it @AETHER" },
+    )
     workDir.set(layout.buildDirectory.dir("sherpa-cache"))
     jniDir.set(layout.buildDirectory.dir("generated/sherpa/jniLibs"))
     srcDir.set(layout.buildDirectory.dir("generated/sherpa/kotlin"))
+    assetsDir.set(layout.buildDirectory.dir("generated/sherpa/assets"))
 }
 
 val syncStoreAssets = tasks.register<SyncStoreAssets>("syncStoreAssets") {
@@ -214,6 +282,7 @@ androidComponents {
         variant.sources.java?.addGeneratedSourceDirectory(prepareSherpaOnnx, PrepareSherpaOnnx::srcDir)
         variant.sources.jniLibs?.addGeneratedSourceDirectory(prepareSherpaOnnx, PrepareSherpaOnnx::jniDir)
         variant.sources.assets?.addGeneratedSourceDirectory(syncStoreAssets, SyncStoreAssets::outputDir)
+        variant.sources.assets?.addGeneratedSourceDirectory(prepareSherpaOnnx, PrepareSherpaOnnx::assetsDir)
     }
 }
 

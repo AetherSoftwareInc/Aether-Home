@@ -15,7 +15,11 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import android.os.Build
 import com.aether.home.system.UiEvent
+import com.aether.home.voice.wakeword.ListeningService
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import com.aether.home.ui.AetherRoot
 import kotlinx.coroutines.launch
 
@@ -44,6 +48,37 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) { container.runWhileForeground() }
         }
+        // Dauer-Wake-Word: Dienst darf nur gestartet werden, während Aether sichtbar ist.
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                container.settings.settings
+                    .map { it.wakeWordEnabled && it.wakeWordBackground }
+                    .distinctUntilChanged()
+                    .collect { on ->
+                        if (on && container.wakeWord.hasMicPermission()) ListeningService.start(this@MainActivity)
+                        else ListeningService.stop(this@MainActivity)
+                    }
+            }
+        }
+        // Klingelt etwas: auch über dem Sperrbildschirm anzeigen und Bildschirm einschalten.
+        lifecycleScope.launch {
+            container.household.ringing.map { it.isNotEmpty() }.distinctUntilChanged().collect { ringing ->
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                    setShowWhenLocked(ringing)
+                    setTurnScreenOn(ringing)
+                }
+            }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        container.bridge.visible = true
+    }
+
+    override fun onStop() {
+        container.bridge.visible = false
+        super.onStop()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -99,6 +134,8 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_RETURN_HOME = "com.aether.home.RETURN_HOME"
+        /** Geöffnet aus einer Klingel-Benachrichtigung (die Klingel-Anzeige erscheint automatisch). */
+        const val EXTRA_RINGING = "com.aether.home.RINGING"
     }
 
     /** Immersiver Modus: die App zeigt ihre eigene, minimale Statusleiste. */

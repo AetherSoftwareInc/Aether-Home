@@ -42,6 +42,7 @@ enum class WakeState(val label: String) {
     UNAVAILABLE("Keine Spracherkennung auf dem Gerät"),
     PAUSED_BY_POWER_MODE("Pausiert (Akku sparen) – Mikrofon antippen"),
     LISTENING("Hört auf „Aether“"),
+    LISTENING_OFFLINE("Hört auf „Aether“ (offline)"),
     CAPTURING("Hört zu …"),
 }
 
@@ -69,12 +70,11 @@ data class WakeEvent(val decision: WakeWordDecision, val command: String?)
 
 /**
  * Zweistufige Aktivierung:
- *   Stufe 1 (Audio -> Kandidat):  hier der Android-SpeechRecognizer in einer Schleife.
- *           PLATZHALTER für Produktion: dedizierter Keyword-Spotter (openWakeWord / sherpa-onnx KWS /
- *           Porcupine) mit ~1 % CPU, der erst bei einem Treffer den Recognizer startet.
+ *   Stufe 1 (Audio -> Kandidat):  bevorzugt der Offline-Keyword-Spotter ([KeywordSpotterEngine], sherpa-onnx);
+ *           ist er nicht verfügbar, der Android-SpeechRecognizer in einer Schleife.
  *   Stufe 2 (Kandidat -> Entscheidung): [WakeWordMatcher] mit persönlichem Profil (Aliase, Gegenbeispiele).
  *
- * Läuft nur im Vordergrund ([run] wird über repeatOnLifecycle gestartet) und nur, wenn
+ * Läuft im Vordergrund ([run] über repeatOnLifecycle) – oder dauerhaft über den [ListeningService] – und nur, wenn
  * Nutzer es aktiviert hat, die Berechtigung erteilt ist und das Energieprofil es erlaubt.
  */
 class WakeWordController(
@@ -84,6 +84,12 @@ class WakeWordController(
     scope: CoroutineScope,
 ) {
     private val source = AndroidSpeechSource(context)
+    val spotter = KeywordSpotterEngine(context)
+    private val runLock = Mutex()
+
+    /** Wird aufgerufen, wenn das Wake-Word erkannt wurde, während Aether nicht sichtbar ist. */
+    @Volatile var isAppVisible: () -> Boolean = { true }
+    @Volatile var onWakeInBackground: () -> Unit = {}
     private val mainHandler = Handler(Looper.getMainLooper())
     private val mutex = Mutex()
     private val paused = MutableStateFlow(false)
@@ -110,7 +116,10 @@ class WakeWordController(
         micGranted.value = hasMicPermission()
     }
 
-    suspend fun run() {
+    /** Läuft höchstens einmal gleichzeitig (Activity im Vordergrund ODER Dauer-Dienst im Hintergrund). */
+    suspend fun run() = runLock.withLock { runInternal() }
+
+    private suspend fun runInternal() {
         refreshPermission()
         try {
             combine(
@@ -118,7 +127,8 @@ class WakeWordController(
                 micGranted,
                 power.profile.map { it.wakeWordAlwaysOn }.distinctUntilChanged(),
                 paused,
-            ) { enabled, mic, allowedByPower, isPaused -> Conditions(enabled, mic, allowedByPower, isPaused) }
+                settings.settings.map { it.wakeSensitivity }.distinctUntilChanged(),
+            ) { enabled, mic, allowedByPower, isPaused, sensitivity -> Conditions(enabled, mic, allowedByPower, isPaused, sensitivity) }
                 .collectLatest { c ->
                     when {
                         c.paused -> _state.value = WakeState.CAPTURING
@@ -126,6 +136,13 @@ class WakeWordController(
                         !c.mic -> _state.value = WakeState.NO_PERMISSION
                         !source.isAvailable -> _state.value = WakeState.UNAVAILABLE
                         !c.allowedByPower -> _state.value = WakeState.PAUSED_BY_POWER_MODE
+                        spotter.isAvailable -> {
+                            _state.value = WakeState.LISTENING_OFFLINE
+                            spotterLoop(c.sensitivity)
+                            // Spotter ausgefallen -> bisherige Erkennung
+                            _state.value = WakeState.LISTENING
+                            listenLoop()
+                        }
                         else -> {
                             _state.value = WakeState.LISTENING
                             listenLoop()
@@ -186,6 +203,28 @@ class WakeWordController(
         }
     }
 
+    /**
+     * Stufe 1 offline: wartet auf „Aether“; danach nimmt der Assistent den Befehl über
+     * [captureUtterance] auf (das pausiert diese Schleife und gibt das Mikrofon frei).
+     * Kehrt zurück, wenn der Spotter dauerhaft nicht funktioniert.
+     */
+    private suspend fun spotterLoop(sensitivity: Int) {
+        var failures = 0
+        while (currentCoroutineContext().isActive) {
+            val hit = spotter.awaitKeyword(sensitivity)
+            if (!hit) {
+                if (!spotter.isAvailable || ++failures >= 5) return
+                delay(2_000L * failures) // Mikrofon evtl. kurz von einer anderen App belegt
+                continue
+            }
+            failures = 0
+            _lastHeard.value = "Aether"
+            _events.tryEmit(WakeEvent(WakeWordDecision(true, 1.0, "aether", "Offline-Erkennung"), null))
+            if (!isAppVisible()) onWakeInBackground()
+            delay(1_500) // dem Assistenten Zeit geben, die Befehlsaufnahme zu starten
+        }
+    }
+
     private sealed interface ListenResult {
         data class Heard(val alternatives: List<String>) : ListenResult
         data class Failed(val code: Int) : ListenResult
@@ -207,5 +246,5 @@ class WakeWordController(
         }
     }
 
-    private data class Conditions(val enabled: Boolean, val mic: Boolean, val allowedByPower: Boolean, val paused: Boolean)
+    private data class Conditions(val enabled: Boolean, val mic: Boolean, val allowedByPower: Boolean, val paused: Boolean, val sensitivity: Int)
 }

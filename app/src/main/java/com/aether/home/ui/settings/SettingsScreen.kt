@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Security
@@ -89,6 +90,7 @@ private enum class SettingsSection(val label: String, val subtitle: String, val 
     CONTROL("Bedienung", "Umfang, Detailgrad, Automatisierung", Icons.Rounded.Tune),
     VOICE("Stimme", "Stimmpakete, Tempo, Vorlesen", Icons.Rounded.RecordVoiceOver),
     ASSISTANT("Wake-Word", "Aktivierungswort & Aussprache", Icons.Rounded.Mic),
+    DASHBOARD("Dashboard-Modus", "Dauer-Hören, Autostart, Startbildschirm", Icons.Rounded.Dashboard),
     CONNECTORS("Konnektoren", "Store, Updates, Quellen", Icons.Rounded.Extension),
     ENERGY("Energie", "Leistung, Ausgewogen, Akku sparen", Icons.Rounded.BatteryChargingFull),
     SCREENSAVER("Bildschirmschoner", "Karten & Wartezeit", Icons.Rounded.Wallpaper),
@@ -149,6 +151,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpenLegal: () -> Unit, onOpenStore: () 
                         SettingsSection.UPDATES -> AppUpdateSection()
                         SettingsSection.ENERGY -> EnergySection()
                         SettingsSection.ASSISTANT -> AssistantSettingsSection()
+                        SettingsSection.DASHBOARD -> DashboardSection()
                         SettingsSection.VOICE -> VoiceSection()
                         SettingsSection.SCREENSAVER -> ScreensaverSection()
                         SettingsSection.CONTENT -> ContentSection()

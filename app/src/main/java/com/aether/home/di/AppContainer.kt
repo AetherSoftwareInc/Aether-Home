@@ -16,6 +16,8 @@ import com.aether.home.data.content.NewsRepository
 import com.aether.home.data.content.WeatherRepository
 import com.aether.home.data.network.ConnectivityMonitor
 import com.aether.home.data.network.HttpClient
+import com.aether.home.household.HouseholdNotifications
+import com.aether.home.household.HouseholdRepository
 import com.aether.home.media.ImageIndex
 import com.aether.home.moderation.ModerationService
 import com.aether.home.presence.PresenceConfig
@@ -23,6 +25,7 @@ import com.aether.home.presence.PresenceController
 import com.aether.home.system.ActivityBridge
 import com.aether.home.system.AppLauncher
 import com.aether.home.system.IdleController
+import com.aether.home.system.KioskController
 import com.aether.home.system.PowerModeController
 import com.aether.home.system.SystemStatusMonitor
 import com.aether.home.update.AppUpdater
@@ -42,6 +45,8 @@ import kotlinx.coroutines.launch
 
 /** Zentrale Objekt-Erzeugung (manuelle DI). Lebt so lange wie der App-Prozess. */
 class AppContainer(app: Application) {
+
+    val appContext: android.content.Context = app
 
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -75,6 +80,11 @@ class AppContainer(app: Application) {
     val executor = ActionExecutor(app, connectors, http, contacts, builtins)
     val updater = AppUpdater(app, http, connectivity, settings, appScope)
 
+    // ── Phase 1: Haushalt & Dauerbetrieb ──
+    val household = HouseholdRepository(app, appScope)
+    val householdAssistant = com.aether.home.household.HouseholdAssistant(household)
+    val kiosk = KioskController(app)
+
     /**
      * PLATZHALTER: Hier das eigentliche KI-Modell einsetzen
      * (lokales LLM via MediaPipe LLM Inference / llama.cpp / Gemini Nano, oder Online-API).
@@ -86,6 +96,10 @@ class AppContainer(app: Application) {
         private set
 
     init {
+        HouseholdNotifications.ensureChannel(app)
+        household.rescheduleAll()
+        wakeWord.isAppVisible = { bridge.visible }
+        wakeWord.onWakeInBackground = { bridge.bringDashboardToFront() }
         appScope.launch {
             connectors.init()
             connectors.startAutoUpdates()

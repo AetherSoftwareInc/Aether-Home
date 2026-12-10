@@ -1,0 +1,65 @@
+// ┌──────────────────────────────────────────────────────────────────────────────────┐
+// │ PLATZHALTER für den sherpa-onnx-Keyword-Spotter (wird vom Build automatisch       │
+// │ eingesetzt, wenn Bibliothek oder Modell nicht geladen werden konnten).            │
+// │ Gleiche Klassen/Signaturen wie das Original – der Konstruktor schlägt fehl, und   │
+// │ Aether nutzt dann automatisch die System-Spracherkennung für das Wake-Word.       │
+// └──────────────────────────────────────────────────────────────────────────────────┘
+package com.k2fsa.sherpa.onnx
+
+import android.content.res.AssetManager
+
+data class FeatureConfig(
+    var sampleRate: Int = 16000,
+    var featureDim: Int = 80,
+    var dither: Float = 0.0f,
+)
+
+data class OnlineTransducerModelConfig(
+    var encoder: String = "",
+    var decoder: String = "",
+    var joiner: String = "",
+)
+
+data class OnlineModelConfig(
+    var transducer: OnlineTransducerModelConfig = OnlineTransducerModelConfig(),
+    var tokens: String = "",
+    var numThreads: Int = 1,
+    var debug: Boolean = false,
+    var provider: String = "cpu",
+    var modelType: String = "",
+    var modelingUnit: String = "",
+    var bpeVocab: String = "",
+)
+
+data class KeywordSpotterConfig(
+    var featConfig: FeatureConfig = FeatureConfig(),
+    var modelConfig: OnlineModelConfig = OnlineModelConfig(),
+    var maxActivePaths: Int = 4,
+    var keywordsFile: String = "keywords.txt",
+    var keywordsScore: Float = 1.5f,
+    var keywordsThreshold: Float = 0.25f,
+    var numTrailingBlanks: Int = 2,
+)
+
+class KeywordSpotterResult(val keyword: String, val tokens: Array<String>, val timestamps: FloatArray)
+
+@Suppress("UNUSED_PARAMETER")
+class OnlineStream(var ptr: Long = 0) {
+    fun acceptWaveform(samples: FloatArray, sampleRate: Int) = Unit
+    fun inputFinished() = Unit
+    fun release() = Unit
+}
+
+@Suppress("UNUSED_PARAMETER")
+class KeywordSpotter(assetManager: AssetManager? = null, val config: KeywordSpotterConfig) {
+    init {
+        throw UnsupportedOperationException("Offline-Wake-Word ist in diesem Build nicht enthalten")
+    }
+
+    fun release() = Unit
+    fun createStream(keywords: String = ""): OnlineStream = OnlineStream()
+    fun decode(stream: OnlineStream) = Unit
+    fun reset(stream: OnlineStream) = Unit
+    fun isReady(stream: OnlineStream): Boolean = false
+    fun getResult(stream: OnlineStream): KeywordSpotterResult = KeywordSpotterResult("", emptyArray(), FloatArray(0))
+}
