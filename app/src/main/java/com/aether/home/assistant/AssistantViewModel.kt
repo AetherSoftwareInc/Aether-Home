@@ -132,6 +132,8 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
         }
         // Radio leiser, solange Aether zuhört, nachdenkt oder spricht.
         viewModelScope.launch { _status.collect { st -> c.radio.duck(st != AssistantStatus.IDLE); c.gentleAlarm.ducked = st != AssistantStatus.IDLE } }
+        // Befehle von der Handy-Fernbedienung wie gesprochen ausführen.
+        viewModelScope.launch { c.remoteControl.commands.collect { submit(it, fromVoice = true) } }
         // Wecker ausgeschaltet: Guten Morgen mit Wetter und Terminen (einstellbar).
         viewModelScope.launch {
             c.household.alarmDismissed.collect {

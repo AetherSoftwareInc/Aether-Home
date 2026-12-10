@@ -127,6 +127,10 @@ class AppContainer(app: Application) {
         privateSpotify.play(playlist, playlist = true) is com.aether.home.connectors.ActionResult.Done
     }.also { household.gentleAlarm = it }
     val sleepTimer = com.aether.home.household.SleepTimer(app, appScope) { radio.stop() }
+    val remoteControl = com.aether.home.sync.RemoteControl(
+        app, household, nowPlaying, alarmSettings, sleepTimer, { link.ui.value.name },
+        kotlinx.coroutines.flow.MutableSharedFlow(extraBufferCapacity = 4),
+    ).also { rc -> link.remoteHandler = { r, from -> rc.handle(r, from) } }
     val tools = com.aether.home.connectors.ToolsBuiltins(app, http, cloud, radio, connectivity, privateSpotify) { guestMode }
 
     // ── 0.9: Mini-Memory, Fokus-Modus, NFC, Gastprofil ──

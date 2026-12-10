@@ -71,7 +71,13 @@ internal fun MobileDevicesScreen() {
     val link by c.link.ui.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var selected by remember { mutableStateOf<LinkPeer?>(null) }
-    LaunchedEffect(link.running) { if (link.running && link.peers.isEmpty()) c.link.discover() }
+    var remote by remember { mutableStateOf<LinkPeer?>(null) }
+    LaunchedEffect(link.running) { if (link.running && link.peers.isEmpty()) c.link.livePeers() }
+    remote?.let { peer ->
+        RemoteDashboardScreen(peer, onBack = { remote = null }, onDeviceSettings = { selected = peer })
+        selected?.let { p -> LinkedDeviceDialog(p, onClose = { selected = null }) }
+        return
+    }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
@@ -92,9 +98,12 @@ internal fun MobileDevicesScreen() {
                 Text(if (dashboard) "Stationäres Dashboard" else "Aether-Gerät im WLAN",
                     style = MaterialTheme.typography.bodyMedium, color = AetherColors.TextDim)
                 if (dashboard) {
-                    if (peer.settingsAllowed) Text("Aktivierungswort · Mikrofon · Sprachausgabe",
+                    if (peer.settingsAllowed) Text("Musik · Wecker · Einkaufsliste · Befehle · Aktivierungswort",
                         style = MaterialTheme.typography.bodySmall, color = AetherColors.TextDim)
-                    if (peer.settingsAllowed) Button(onClick = { selected = peer }) { Text("Gerät einstellen") }
+                    if (peer.settingsAllowed) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { remote = peer }) { Text("Steuern") }
+                        OutlinedButton(onClick = { selected = peer }) { Text("Gerät einstellen") }
+                    }
                     else Text("Aktiviere auf dem Dashboard „Geräteverwaltung vom Handy“ und suche erneut.",
                         style = MaterialTheme.typography.bodySmall, color = AetherColors.TextDim)
                 }

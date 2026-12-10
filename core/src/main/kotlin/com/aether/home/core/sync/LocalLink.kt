@@ -31,6 +31,8 @@ object LinkProtocol {
     const val PATH_DROP = "/v1/drop"
     const val PATH_FILE = "/v1/file"
     const val PATH_AUDIO = "/v1/audio"
+    /** Fernbedienung vom Handy aus (Zustand lesen, Wecker, Liste, Musik, Befehle). */
+    const val PATH_REMOTE = "/v1/remote"
 
     val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; explicitNulls = false }
 
@@ -157,3 +159,40 @@ object LinkParser {
         return null
     }
 }
+
+/** Fernbedienungs-Anfrage: [action] z. B. "state", "media", "volume", "alarm.add", "command". */
+@Serializable
+data class RemoteRequest(val action: String, val args: Map<String, String> = emptyMap())
+
+@Serializable
+data class RemoteAlarm(val id: String, val hour: Int, val minute: Int, val days: Set<Int>, val enabled: Boolean, val label: String? = null)
+
+@Serializable
+data class RemoteTimer(val id: String, val label: String? = null, val endsAtMs: Long)
+
+@Serializable
+data class RemoteItem(val id: String, val text: String, val done: Boolean)
+
+@Serializable
+data class RemoteAlarmSettings(
+    val gentle: Boolean = true, val source: String = "ringtone", val toneName: String = "", val spotifyPlaylist: String = "",
+    val fadeMinutes: Int = 3, val maxVolume: Int = 50, val flash: Boolean = false, val briefing: Boolean = true,
+)
+
+/** Zustand des Dashboards, wie ihn das Handy anzeigt. */
+@Serializable
+data class RemoteState(
+    val name: String = "",
+    val title: String? = null,
+    val artist: String? = null,
+    val app: String? = null,
+    val playing: Boolean = false,
+    val volume: Int = 0,
+    val alarms: List<RemoteAlarm> = emptyList(),
+    val timers: List<RemoteTimer> = emptyList(),
+    val shopping: List<RemoteItem> = emptyList(),
+    val alarmSettings: RemoteAlarmSettings = RemoteAlarmSettings(),
+    val sleepTimerEndsAt: Long = 0,
+    val ringing: Boolean = false,
+    val message: String? = null,
+)

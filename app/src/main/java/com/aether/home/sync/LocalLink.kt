@@ -32,6 +32,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -108,6 +109,19 @@ class LocalLink(
     private var registration: NsdManager.RegistrationListener? = null
     private val connections = Semaphore(4)
     private val serviceSuffix = UUID.randomUUID().toString().take(8)
+    private val known = context.getSharedPreferences("aether_link_peers", Context.MODE_PRIVATE)
+    private var keepAlive: Job? = null
+
+    /** Führt Fernbedienungs-Befehle auf dem Dashboard aus (vom AppContainer gesetzt). */
+    @Volatile var remoteHandler: (suspend (com.aether.home.core.sync.RemoteRequest, String) -> com.aether.home.core.sync.RemoteState)? = null
+
+    /** Fernbedienung: Befehl ans Dashboard schicken, aktuellen Zustand zurück (null = nicht erreichbar/freigegeben). */
+    suspend fun remote(peer: LinkPeer, action: String, args: Map<String, String> = emptyMap()): com.aether.home.core.sync.RemoteState? {
+        val body = LinkProtocol.json.encodeToString(com.aether.home.core.sync.RemoteRequest.serializer(), com.aether.home.core.sync.RemoteRequest(action, args)).toByteArray()
+        val r = post(peer, LinkProtocol.PATH_REMOTE, emptyMap(), body, "application/json") ?: return null
+        if (r.first != 200) return null
+        return runCatching { LinkProtocol.json.decodeFromString(com.aether.home.core.sync.RemoteState.serializer(), r.second) }.getOrNull()
+    }
 
     fun start() {
         scope.launch(Dispatchers.IO) { _inbox.value = loadIndex() }
@@ -124,6 +138,8 @@ class LocalLink(
                     _ui.update { it.copy(enabled = on, name = name) }
                     if (on && (server == null || renamed)) { stopServer(); startServer() }
                     if (!on) stopServer()
+                    keepAlive?.cancel()
+                    keepAlive = if (on) scope.launch { keepPeersFresh() } else null
                 }
         }
     }
@@ -133,10 +149,13 @@ class LocalLink(
     // ─────────────────────────────── Server ───────────────────────────────
 
     private fun startServer() {
-        val socket = runCatching { ServerSocket().apply { reuseAddress = true; bind(InetSocketAddress(0)) } }.getOrElse {
-            _ui.update { s -> s.copy(running = false, error = "Server konnte nicht starten: ${it.message}") }
-            return
-        }
+        // Fester Port, damit die Gegenstelle uns nach einem Neustart unter derselben Adresse wiederfindet.
+        val socket = (runCatching { ServerSocket().apply { reuseAddress = true; bind(InetSocketAddress(FIXED_PORT)) } }.getOrNull()
+            ?: runCatching { ServerSocket().apply { reuseAddress = true; bind(InetSocketAddress(0)) } }.getOrNull())
+            ?: run {
+                _ui.update { s -> s.copy(running = false, error = "Server konnte nicht starten") }
+                return
+            }
         server = socket
         _ui.update { it.copy(running = true, port = socket.localPort, error = null) }
         register(socket.localPort)
@@ -202,6 +221,16 @@ class LocalLink(
                         saved.wakeSensitivity, saved.micSource.name, saved.speakReplies,
                     )
                     respond(out, 200, LinkProtocol.json.encodeToString(LinkedDeviceSettings.serializer(), result))
+                }
+                LinkProtocol.PATH_REMOTE -> {
+                    val current = settings.current()
+                    val handler = remoteHandler
+                    if (handler == null || !current.linkEnabled || !current.linkManage || current.deviceMode != DeviceMode.STATIONARY || current.linkCode != pairingCode) {
+                        return respond(out, 403, """{"error":"Fernbedienung nicht freigegeben"}""")
+                    }
+                    val r = LinkProtocol.json.decodeFromString(com.aether.home.core.sync.RemoteRequest.serializer(), String(req.body ?: ByteArray(0)))
+                    val state = handler(r, from)
+                    respond(out, 200, LinkProtocol.json.encodeToString(com.aether.home.core.sync.RemoteState.serializer(), state))
                 }
                 LinkProtocol.PATH_ANNOUNCE -> {
                     val a = LinkProtocol.json.decodeFromString(Announcement.serializer(), String(req.body ?: ByteArray(0)))
@@ -376,14 +405,68 @@ class LocalLink(
                 }
             }
         }
-        runCatching { nsd.discoverServices(LinkProtocol.SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, listener) }
-            .onFailure { _ui.update { s -> s.copy(searching = false, error = "Suche nicht möglich: ${it.message}") }; return emptyList() }
-        kotlinx.coroutines.delay(timeoutMs)
-        runCatching { nsd.stopServiceDiscovery(listener) }
+        // Samsung & Co. filtern Multicast (mDNS) im Energiesparmodus – während der Suche durchlassen.
+        val lock = runCatching {
+            context.applicationContext.getSystemService(android.net.wifi.WifiManager::class.java)
+                .createMulticastLock("aether-link").apply { setReferenceCounted(false); acquire() }
+        }.getOrNull()
+        try {
+            runCatching { nsd.discoverServices(LinkProtocol.SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, listener) }
+                .onFailure { _ui.update { s -> s.copy(searching = false, error = "Suche nicht möglich: ${it.message}") }; return emptyList() }
+            kotlinx.coroutines.delay(timeoutMs)
+            runCatching { nsd.stopServiceDiscovery(listener) }
+        } finally {
+            runCatching { lock?.release() }
+        }
+        // Zuletzt bekannte Geräte direkt anfragen – mDNS ist im WLAN oft unzuverlässig.
+        remembered().forEach { p -> found.putIfAbsent("${p.host}:${p.port}", p) }
         // Erreichbarkeit + Name/Modus bestätigen (Ping mit Signatur = gleicher Kopplungscode).
-        val peers = found.values.mapNotNull { p -> ping(p) }
+        val peers = pingAll(found.values.toList())
         _ui.update { it.copy(peers = peers, searching = false) }
+        remember(peers)
         return peers
+    }
+
+    private suspend fun pingAll(list: List<LinkPeer>): List<LinkPeer> = kotlinx.coroutines.coroutineScope {
+        list.map { p -> async { ping(p) } }.mapNotNull { it.await() }.distinctBy { it.name + it.host }
+    }
+
+    private fun remembered(): List<LinkPeer> = known.all.values.mapNotNull { v ->
+        (v as? String)?.split('|')?.takeIf { it.size >= 3 }?.let { LinkPeer(it[2], it[0], it[1].toIntOrNull() ?: return@let null, it.getOrElse(3) { "" }) }
+    }.filterNot { isOwnAddress(it.host) }
+
+    private fun remember(peers: List<LinkPeer>) {
+        if (peers.isEmpty()) return
+        known.edit().apply { peers.forEach { p -> putString(p.name, "${p.host}|${p.port}|${p.name}|${p.mode}") } }.apply()
+    }
+
+    /**
+     * Erreichbare Geräte: erst die bekannten kurz anpingen (schnell, kein mDNS nötig),
+     * nur wenn keins antwortet, neu im WLAN suchen.
+     */
+    suspend fun livePeers(): List<LinkPeer> {
+        val cached = (_ui.value.peers + remembered()).distinctBy { "${it.host}:${it.port}" }
+        val alive = if (cached.isEmpty()) emptyList() else pingAll(cached)
+        if (alive.isNotEmpty()) {
+            _ui.update { it.copy(peers = alive) }
+            remember(alive)
+            return alive
+        }
+        return discover()
+    }
+
+    /** Hält die Geräteliste frisch, solange die Kopplung an ist (Ping jede Minute, Suche alle 5 Min. wenn leer). */
+    private suspend fun keepPeersFresh() {
+        var round = 0
+        while (true) {
+            kotlinx.coroutines.delay(60_000)
+            round++
+            val cached = (_ui.value.peers + remembered()).distinctBy { "${it.host}:${it.port}" }
+            val alive = if (cached.isEmpty()) emptyList() else pingAll(cached)
+            if (alive.isNotEmpty()) { _ui.update { it.copy(peers = alive) }; remember(alive) }
+            else if (round % 5 == 0) discover()
+            else _ui.update { it.copy(peers = emptyList()) }
+        }
     }
 
     private fun isOwnAddress(host: String): Boolean = runCatching {
@@ -401,8 +484,8 @@ class LocalLink(
 
     /** Ziel: bevorzugt das stationäre Gerät; sonst das erste gefundene. */
     suspend fun target(): LinkPeer? {
-        val known = _ui.value.peers.ifEmpty { discover() }
-        return known.firstOrNull { it.mode == "STATIONARY" } ?: known.firstOrNull()
+        val peers = livePeers()
+        return peers.firstOrNull { it.mode == "STATIONARY" } ?: peers.firstOrNull()
     }
 
     suspend fun deviceSettings(peer: LinkPeer, change: LinkedDeviceSettings? = null): LinkedDeviceSettings? {
@@ -415,7 +498,7 @@ class LocalLink(
 
     suspend fun announce(text: String): String {
         if (!_ui.value.enabled) return "Die lokale Kopplung ist aus (Einstellungen → Intercom & Aether Fast Drop)."
-        val peers = _ui.value.peers.ifEmpty { discover() }
+        val peers = livePeers()
         if (peers.isEmpty()) return "Ich finde kein anderes Aether-Gerät im WLAN."
         val body = LinkProtocol.json.encodeToString(Announcement.serializer(), Announcement(deviceName, text.take(LinkProtocol.MAX_TEXT))).toByteArray()
         val ok = peers.count { post(it, LinkProtocol.PATH_ANNOUNCE, emptyMap(), body, "application/json")?.first == 200 }
@@ -457,7 +540,7 @@ class LocalLink(
 
     suspend fun sendAudio(file: File): String {
         if (!_ui.value.enabled) return "Die lokale Kopplung ist aus (Einstellungen → Intercom & Aether Fast Drop)."
-        val peers = _ui.value.peers.ifEmpty { discover() }
+        val peers = livePeers()
         if (peers.isEmpty()) return noPeer()
         val ok = peers.count { postFile(it, LinkProtocol.PATH_AUDIO, mapOf("name" to "durchsage.m4a", "mime" to "audio/mp4"), file, "audio/mp4") == 200 }
         return if (ok > 0) "Sprach-Durchsage gesendet." else "Die Durchsage kam nicht an."
@@ -565,3 +648,5 @@ class LocalLink(
         scope.launch(Dispatchers.IO) { runCatching { indexFile.writeText(LinkProtocol.json.encodeToString(listSer, list)) } }
     }
 }
+
+private const val FIXED_PORT = 47820
