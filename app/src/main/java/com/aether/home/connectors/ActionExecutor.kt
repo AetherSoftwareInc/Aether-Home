@@ -26,7 +26,13 @@ import java.net.URI
 
 /** Ergebnis einer Konnektor-Aktion – die UI zeigt jeden Fall verständlich an. */
 sealed interface ActionResult {
-    data class Done(val message: String, val images: List<ImageHit> = emptyList(), val lines: List<String> = emptyList()) : ActionResult
+    data class Done(
+        val message: String,
+        val images: List<ImageHit> = emptyList(),
+        val lines: List<String> = emptyList(),
+        /** Große Antwort-Karte fürs Dashboard (Wetter, Liste, ÖPNV …). */
+        val card: com.aether.home.core.cards.AnswerCard? = null,
+    ) : ActionResult
     data class Failed(val message: String) : ActionResult
     /** Es fehlen Angaben (z. B. „An wen?“). [known] enthält die bereits erkannten Werte. */
     data class NeedsInput(val missing: List<ActionParam>, val known: Map<String, String>, val message: String) : ActionResult

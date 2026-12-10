@@ -39,6 +39,9 @@ class Builtins(
     private val camera: com.aether.home.media.CameraSnapshot,
     private val deviceMode: () -> com.aether.home.core.ai.DeviceMode?,
 ) {
+    /** Fähigkeiten seit 0.7 (Dateiversand, System, Listen, Monitor, ÖPNV, Quick-Drop) – vom AppContainer gesetzt. */
+    @Volatile var extra: ExtraBuiltins? = null
+
     companion object {
         val SUPPORTED = setOf(
             "weather.current", "weather.forecast", "weather.place",
@@ -49,7 +52,7 @@ class Builtins(
             "apps.launch", "apps.return_home",
             "presence.set", "presence.sleep",
             "camera.describe", "camera.read", "camera.photo",
-        )
+        ) + ExtraBuiltins.SUPPORTED
         private val DAY = DateTimeFormatter.ofPattern("EEEE, d. MMMM", Locale.GERMAN)
         private val TIME = DateTimeFormatter.ofPattern("HH:mm", Locale.GERMAN)
     }
@@ -76,8 +79,12 @@ class Builtins(
         "camera.describe" -> cameraDescribe(call)
         "camera.read" -> cameraRead(call)
         "camera.photo" -> cameraPhoto(call)
-        else -> ActionResult.Failed("Die Fähigkeit „$name“ benötigt ein App-Update.")
+        else -> extra?.run(name, call) ?: ActionResult.Failed("Die Fähigkeit „$name“ benötigt ein App-Update.")
     }
+
+    /** Foto für „Mach ein Foto und schick es an …“ (Kamera kurz von der Anwesenheitserkennung ausleihen). */
+    suspend fun snapshotForSharing(front: Boolean): android.graphics.Bitmap? =
+        if (!hasCamera()) null else presence().withCameraReleased { camera.capture(front) }
 
     // ───────────── Wetter ─────────────
 

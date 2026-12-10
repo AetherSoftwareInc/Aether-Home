@@ -19,6 +19,8 @@ class HouseholdAssistant(private val repo: HouseholdRepository) {
         val lines: List<String> = emptyList(),
         /** Klingeln braucht Benachrichtigungen – fehlt die Freigabe, fragt der Assistent danach. */
         val wantsNotifications: Boolean = false,
+        /** Passende Dashboard-Karte (Timer, Liste …). */
+        val card: com.aether.home.core.cards.CardKind? = null,
     )
 
     private var awaiting: Pair<HouseholdCommand.Kind, String>? = null
@@ -39,7 +41,13 @@ class HouseholdAssistant(private val repo: HouseholdRepository) {
             }
             HouseholdParser.parse(combined, now, ringing)?.takeIf { it !is HouseholdCommand.Incomplete }
         } ?: HouseholdParser.parse(input, now, ringing) ?: return null
-        return execute(cmd, input, now)
+        val card = when (cmd) {
+            is HouseholdCommand.StartTimer, is HouseholdCommand.CancelTimer, HouseholdCommand.TimerStatus -> com.aether.home.core.cards.CardKind.TIMER
+            is HouseholdCommand.AddToList, is HouseholdCommand.RemoveFromList, HouseholdCommand.ShowList -> com.aether.home.core.cards.CardKind.LIST
+            HouseholdCommand.AlarmStatus, HouseholdCommand.ReminderStatus -> com.aether.home.core.cards.CardKind.TIMER
+            else -> null
+        }
+        return execute(cmd, input, now).copy(card = card)
     }
 
     private fun execute(cmd: HouseholdCommand, input: String, now: LocalDateTime): Reply = when (cmd) {

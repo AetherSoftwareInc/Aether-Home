@@ -201,12 +201,45 @@
       ]
     },
     {
-      "id": "aether.messenger",
-      "name": "Messenger",
+      "id": "aether.lists",
+      "name": "Notizen & Einkaufsliste",
       "version": "1.0.0",
       "versionCode": 1,
+      "category": "organization",
+      "description": "Einkaufsliste und Notizen per Sprache – als große Karte auf dem Dashboard und per Quick-Drop ans Handy. Alles bleibt lokal auf dem Gerät.",
+      "icon": "checklist",
+      "tags": [
+        "liste",
+        "einkaufsliste",
+        "einkaufen",
+        "notiz",
+        "notizen",
+        "merken",
+        "organisation",
+        "todo",
+        "quick-drop"
+      ],
+      "manifest": "connectors/lists/manifest.json",
+      "sha256": "306e0d98561fb5e562d3e2e740e844d5628d33ab0fc4ea342a58b2126816786e",
+      "minAppVersionCode": 0,
+      "actions": [
+        "Auf die Einkaufsliste",
+        "Einkaufsliste zeigen",
+        "Notiz anlegen",
+        "Notizen zeigen",
+        "Notiz löschen",
+        "Alle Notizen löschen",
+        "Einkaufsliste ans Handy",
+        "Notizen ans Handy"
+      ]
+    },
+    {
+      "id": "aether.messenger",
+      "name": "Messenger",
+      "version": "1.1.0",
+      "versionCode": 2,
       "category": "communication",
-      "description": "Nachrichten für Messenger, Telegram, Signal, Threema oder SMS vorbereiten.",
+      "description": "Nachrichten und Dateien (Bilder, Präsentationen, Dokumente) für Messenger, Telegram, Signal, Threema oder SMS vorbereiten.",
       "icon": "forum",
       "tags": [
         "nachrichten",
@@ -219,13 +252,22 @@
         "threema",
         "sms",
         "schreiben",
-        "senden"
+        "senden",
+        "bild",
+        "foto",
+        "datei",
+        "dokument",
+        "praesentation",
+        "pdf",
+        "anhang"
       ],
       "manifest": "connectors/messenger/manifest.json",
-      "sha256": "b19cbc594957f2ebe7fb33e0ef38beecd935df1c696ad8afad1e1eb079cef1e2",
+      "sha256": "25799a0affef57bdb547e02fa798a15af9ddf2788466f1684824fe33c9f665f3",
       "minAppVersionCode": 0,
       "actions": [
         "Nachricht vorbereiten",
+        "Datei senden",
+        "Foto aufnehmen & senden",
         "SMS an Kontakt",
         "Messenger öffnen"
       ]
@@ -263,6 +305,69 @@
       ]
     },
     {
+      "id": "aether.sysmon",
+      "name": "System- & Netzwerk-Monitor",
+      "version": "1.0.0",
+      "versionCode": 1,
+      "category": "system",
+      "description": "RAM-Auslastung, Akku-Zustand und Gerätetemperatur – und ob NAS, PC oder Server im Heimnetz online sind (Port-Check, rein lokal).",
+      "icon": "monitor_heart",
+      "tags": [
+        "system",
+        "monitor",
+        "ram",
+        "speicher",
+        "akku",
+        "temperatur",
+        "netzwerk",
+        "nas",
+        "server",
+        "pc",
+        "ping",
+        "online",
+        "heimnetz"
+      ],
+      "manifest": "connectors/sysmon/manifest.json",
+      "sha256": "9d9be18ae162e522316915e584f6c1531eeb7309b2d6b906c21d8354d8a64b90",
+      "minAppVersionCode": 0,
+      "actions": [
+        "Gerätestatus",
+        "Heimnetz prüfen",
+        "Ist Gerät online?"
+      ]
+    },
+    {
+      "id": "aether.transit",
+      "name": "ÖPNV & Abfahrten",
+      "version": "1.0.0",
+      "versionCode": 1,
+      "category": "organization",
+      "description": "Nächste Abfahrten an deiner Stamm-Haltestelle (Bus, Tram, U-/S-Bahn, Regionalverkehr in Deutschland) – auf Zuruf und im Morgen-Briefing.",
+      "icon": "directions_bus",
+      "tags": [
+        "öpnv",
+        "oepnv",
+        "bus",
+        "bahn",
+        "zug",
+        "tram",
+        "s-bahn",
+        "u-bahn",
+        "abfahrt",
+        "abfahrten",
+        "fahrplan",
+        "haltestelle",
+        "pendeln"
+      ],
+      "manifest": "connectors/transit/manifest.json",
+      "sha256": "86f8542fc493f34afd084c36eeec7a0073c1926ce27dc030586db4556c4c1b26",
+      "minAppVersionCode": 0,
+      "actions": [
+        "Nächste Abfahrten",
+        "Abfahrten an Haltestelle"
+      ]
+    },
+    {
       "id": "aether.weather",
       "name": "Wetter",
       "version": "1.0.0",
@@ -291,10 +396,10 @@
     {
       "id": "aether.whatsapp",
       "name": "WhatsApp",
-      "version": "1.0.0",
-      "versionCode": 1,
+      "version": "1.1.0",
+      "versionCode": 2,
       "category": "communication",
-      "description": "Bereitet WhatsApp-Nachrichten an Kontakte vor und öffnet den Chat – du sendest mit einem Tipp.",
+      "description": "Bereitet WhatsApp-Nachrichten an Kontakte vor – jetzt auch mit Bildern, Präsentationen (PPTX/PDF) und Dokumenten.",
       "icon": "chat",
       "tags": [
         "nachrichten",
@@ -304,14 +409,24 @@
         "whatsapp",
         "schreiben",
         "senden",
-        "kontakt"
+        "kontakt",
+        "bild",
+        "foto",
+        "datei",
+        "dokument",
+        "praesentation",
+        "pdf",
+        "anhang"
       ],
       "manifest": "connectors/whatsapp/manifest.json",
-      "sha256": "eb98379b4b6f6c24de0ca53f0030ebde8b0a99d0a214edcde071907e58d615e0",
+      "sha256": "c2281afdbc572d68dff5890ef3ceb067aad0ef0bc201edb6542f8f5ea0dabeac",
       "minAppVersionCode": 0,
       "actions": [
         "Nachricht an Kontakt",
         "Text teilen (Chat wählen)",
+        "Datei an Kontakt",
+        "Foto aufnehmen & senden",
+        "Datei teilen (Chat wählen)",
         "WhatsApp öffnen"
       ]
     }

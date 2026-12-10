@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "id": "aether.messenger",
   "name": "Messenger",
-  "version": "1.0.0",
-  "versionCode": 1,
+  "version": "1.1.0",
+  "versionCode": 2,
   "category": "communication",
   "icon": "forum",
   "author": "Aether Home",
-  "description": "Nachrichten für Messenger, Telegram, Signal, Threema oder SMS vorbereiten.",
+  "description": "Nachrichten und Dateien (Bilder, Präsentationen, Dokumente) für Messenger, Telegram, Signal, Threema oder SMS vorbereiten.",
   "tags": [
     "nachrichten",
     "nachricht",
@@ -19,7 +19,14 @@
     "threema",
     "sms",
     "schreiben",
-    "senden"
+    "senden",
+    "bild",
+    "foto",
+    "datei",
+    "dokument",
+    "praesentation",
+    "pdf",
+    "anhang"
   ],
   "permissions": [
     "contacts"
@@ -61,6 +68,14 @@
       "type": "text",
       "default": "49",
       "minLevel": 2
+    },
+    {
+      "key": "auto_send",
+      "label": "Nach Bestätigung automatisch senden",
+      "type": "boolean",
+      "default": "false",
+      "description": "Nur Facebook Messenger, benötigt die Bedienungshilfe (Einstellungen → Systemverwaltung).",
+      "minLevel": 1
     }
   ],
   "actions": [
@@ -104,6 +119,58 @@
         }
       },
       "response": "Wähle in der App den Chat aus und tippe auf Senden."
+    },
+    {
+      "id": "share_file",
+      "title": "Datei senden",
+      "icon": "attach_file",
+      "risk": "high",
+      "since": "1.1.0",
+      "description": "Übergibt ein Bild, eine Präsentation oder ein Dokument an die Messenger-App; den Chat wählst du dort.",
+      "utterances": [
+        "(schick|schicke|sende|teile|teil) {file} (per|über|ueber|im|mit dem|mit|via) messenger",
+        "(schick|schicke|sende|teile|teil) {file} an {contact} (per|über|ueber|im|mit dem|mit|via) messenger",
+        "(schick|schicke|sende|teile|teil) {file} (per|über|ueber|mit|via) (telegram|signal|threema)"
+      ],
+      "params": [
+        {
+          "name": "file",
+          "label": "Datei (z. B. das Bild, die Präsentation, ein PDF)",
+          "type": "text",
+          "required": true
+        },
+        {
+          "name": "contact",
+          "label": "Empfänger (Hinweis)",
+          "type": "text"
+        }
+      ],
+      "handler": {
+        "type": "builtin",
+        "builtin": "share.file",
+        "args": {
+          "package": "{setting.app}"
+        }
+      },
+      "response": "Wähle in der App den Chat aus und tippe auf Senden."
+    },
+    {
+      "id": "send_photo",
+      "title": "Foto aufnehmen & senden",
+      "icon": "photo_camera",
+      "risk": "high",
+      "since": "1.1.0",
+      "utterances": [
+        "(mach|mache|nimm) [ein] (foto|bild) und (schick|schicke|sende) es (per|über|ueber|im|mit dem|mit|via) messenger"
+      ],
+      "handler": {
+        "type": "builtin",
+        "builtin": "share.file",
+        "args": {
+          "package": "{setting.app}",
+          "file": "jetzt ein foto aufnehmen"
+        }
+      }
     },
     {
       "id": "sms",
@@ -159,6 +226,7 @@
     }
   ],
   "changelog": [
+    "1.1.0: Bilder, Präsentationen (PPTX/PDF) und Dokumente senden; Foto aufnehmen & senden",
     "1.0.0: Erste Version"
   ]
 }

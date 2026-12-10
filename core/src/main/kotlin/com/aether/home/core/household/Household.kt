@@ -58,6 +58,8 @@ data class HouseholdState(
     val alarms: List<HouseAlarm> = emptyList(),
     val reminders: List<HouseReminder> = emptyList(),
     val shopping: List<ShoppingItem> = emptyList(),
+    /** Notizen („Notiz: Paket bei Nachbarn abholen“) – seit 0.7. */
+    val notes: List<ShoppingItem> = emptyList(),
 ) {
     fun encode(): String = json.encodeToString(this)
 

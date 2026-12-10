@@ -35,6 +35,7 @@ import com.aether.home.core.ai.FastPath
 import com.aether.home.core.media.RadioCommand
 import com.aether.home.core.media.RadioParser
 import com.aether.home.core.ai.FollowUpResolver
+import com.aether.home.core.routines.SystemStep
 
 enum class AssistantStatus { IDLE, LISTENING, THINKING, SPEAKING }
 
@@ -119,6 +120,51 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
                     if (r.kind == RingKind.REMINDER) speak("Erinnerung: ${r.text}")
                 }
                 seen = list.map { it.id + it.sinceMs }.toSet()
+            }
+        }
+        // Proaktiv: Morgen-Briefing, Akku-Schutz (Meldung bzw. Steckdosen-Befehl).
+        viewModelScope.launch {
+            c.proactive.events.collect { e ->
+                when (e) {
+                    is com.aether.home.system.ProactiveEvent.Say -> {
+                        c.idle.onUserActivity()
+                        if (e.notice) append(ChatMessage.Role.NOTICE, e.text) else append(ChatMessage.Role.AETHER, e.text)
+                        e.card?.let { c.proactive.showCard(it) }
+                        c.voice.say(e.text)
+                    }
+                    is com.aether.home.system.ProactiveEvent.Command -> runSilently(e.text)
+                }
+            }
+        }
+        // Intercom & Quick-Drop vom anderen Gerät.
+        viewModelScope.launch {
+            c.link.events.collect { e ->
+                c.idle.onUserActivity()
+                when (e) {
+                    is com.aether.home.sync.LinkEvent.Announce -> {
+                        append(ChatMessage.Role.NOTICE, "Durchsage von ${e.from}: ${e.text}")
+                        c.proactive.showCard(com.aether.home.core.cards.AnswerCard.of(com.aether.home.core.cards.CardKind.INFO, "Durchsage", e.from, listOf(e.text)))
+                        c.voice.say("Durchsage von ${e.from}: ${e.text}")
+                    }
+                    is com.aether.home.sync.LinkEvent.Audio -> {
+                        append(ChatMessage.Role.NOTICE, "Sprach-Durchsage von ${e.from}")
+                        c.voice.stop()
+                        c.radio.duck(true)
+                        try { c.intercom.play(e.file) } finally { c.radio.duck(_status.value != AssistantStatus.IDLE) }
+                    }
+                    is com.aether.home.sync.LinkEvent.Dropped -> {
+                        val item = e.item
+                        append(ChatMessage.Role.NOTICE, com.aether.home.core.sync.DropLogic.describe(item) + if (item.kind != com.aether.home.core.sync.DropKind.FILE) " (in der Zwischenablage)" else "")
+                        c.proactive.showCard(
+                            com.aether.home.core.cards.AnswerCard(
+                                com.aether.home.core.cards.CardKind.DROP, "Quick-Drop", "Von ${item.from}",
+                                listOf(if (item.kind == com.aether.home.core.sync.DropKind.FILE) item.fileName.substringAfter('_') else item.text.take(300)),
+                                actions = listOf("Öffnen" to "@drop:${item.id}"),
+                                durationMs = 60_000,
+                            ),
+                        )
+                    }
+                }
             }
         }
         // Konnektor-Updates melden („Neu: …“) – je nach Proaktivität.
@@ -206,6 +252,11 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
             reply(if (clean.lowercase().contains("danke")) "Gern geschehen!" else "Okay.")
             return true
         }
+        com.aether.home.core.routines.SystemCommands.parse(resolved)?.let { step ->
+            if (_pending.value == null && awaiting == null) { reply(runSystemStep(step, deferred = null) ?: "Erledigt."); return false }
+        }
+        c.routines.match(resolved)?.let { r -> runRoutine(r); return true }
+        com.aether.home.core.sync.LinkParser.parse(resolved)?.let { cmd -> handleLink(cmd); return false }
         c.householdAssistant.handle(resolved)?.let { r -> replyHousehold(r); return false }
         RadioParser.parse(resolved)?.let { cmd -> handleRadio(cmd); return false }
         // Fast-Path „Stopp“: sofort Ruhe (Sprachausgabe + Radio), ohne KI.
@@ -361,6 +412,7 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
 
     private suspend fun replyHousehold(r: HouseholdAssistant.Reply) {
         _messages.update { (it + ChatMessage(nextId++, ChatMessage.Role.AETHER, r.text, r.lines)).takeLast(MAX_HISTORY) }
+        r.card?.let { kind -> c.proactive.showCard(householdCard(kind, r)) }
         lastReply = r.text
         _status.value = AssistantStatus.IDLE
         speak(r.text + if (r.lines.isNotEmpty() && r.lines.size <= 6) " " + r.lines.joinToString(". ") else "")
@@ -422,6 +474,7 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
         when (val r = c.executor.execute(p.connectorId, p.actionId, p.params, detail)) {
             is ActionResult.Done -> {
                 _messages.update { (it + ChatMessage(nextId++, ChatMessage.Role.AETHER, r.message, r.lines, r.images)).takeLast(MAX_HISTORY) }
+                (r.card ?: autoCard(p, r))?.let { c.proactive.showCard(it) }
                 speak(r.message + if (r.lines.isNotEmpty() && detail.ordinal >= 1) " " + r.lines.take(4).joinToString(". ") else "")
             }
             is ActionResult.Failed -> reply(r.message)
@@ -581,6 +634,174 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
             append(ChatMessage.Role.NOTICE, "„$name“ ist aktiv – sofort nutzbar.")
             _status.value = AssistantStatus.IDLE
             if (request != null) submit(request) else reply("Fertig, „$name“ ist aktiviert.")
+        }
+    }
+
+    // ───────────── Karten ─────────────
+
+    private fun autoCard(p: PendingAction, r: ActionResult.Done): com.aether.home.core.cards.AnswerCard? {
+        val builtin = c.connectors.get(p.connectorId)?.manifest?.action(p.actionId)?.handler?.builtin
+        val kind = com.aether.home.core.cards.Cards.kindForBuiltin(builtin) ?: return null
+        return com.aether.home.core.cards.AnswerCard.of(kind, p.connectorName, r.message, r.lines)
+    }
+
+    private fun householdCard(kind: com.aether.home.core.cards.CardKind, r: HouseholdAssistant.Reply): com.aether.home.core.cards.AnswerCard {
+        val st = c.household.state.value
+        return when (kind) {
+            com.aether.home.core.cards.CardKind.LIST -> {
+                val open = st.shopping.filter { !it.done }
+                com.aether.home.core.cards.AnswerCard.of(kind, "Einkaufsliste", r.text, open.map { "☐ ${it.text}" }, listOf("An Handy senden" to "Schick die Einkaufsliste ans Handy"))
+            }
+            com.aether.home.core.cards.CardKind.TIMER -> {
+                val now = System.currentTimeMillis()
+                val timers = st.timers.map { t -> "⏱ ${t.label ?: "Timer"}: ${com.aether.home.core.household.Durations.clock((t.endsAtMs - now) / 1000)}" }
+                com.aether.home.core.cards.AnswerCard.of(kind, "Timer & Wecker", r.text, timers + r.lines)
+            }
+            else -> com.aether.home.core.cards.AnswerCard.of(kind, "Aether", r.text, r.lines)
+        }
+    }
+
+    /** Knopf auf einer Karte: Befehl ausführen oder Quick-Drop-Element öffnen. */
+    fun onCardAction(command: String) {
+        c.proactive.dismissCard()
+        if (command.startsWith("@drop:")) { openDrop(command.removePrefix("@drop:")); return }
+        submit(command)
+    }
+
+    fun openDrop(id: String) {
+        val item = c.link.inbox.value.firstOrNull { it.id == id } ?: return
+        val intent = when (item.kind) {
+            com.aether.home.core.sync.DropKind.LINK -> android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(item.text))
+            com.aether.home.core.sync.DropKind.FILE -> {
+                val f = c.link.fileOf(item) ?: return
+                val shared = c.fileShare.fromPrivateFile(f, item.mime)
+                android.content.Intent(android.content.Intent.ACTION_VIEW).setDataAndType(shared.uri, shared.mime)
+                    .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            else -> { append(ChatMessage.Role.AETHER, item.text); return }
+        }.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { c.appContext.startActivity(intent) }.onFailure { append(ChatMessage.Role.NOTICE, "Keine App zum Öffnen gefunden.") }
+    }
+
+    // ───────────── Privatsphäre & Systembefehle ─────────────
+
+    fun setPrivacy(on: Boolean) {
+        viewModelScope.launch {
+            c.settings.setPrivacyMode(on)
+            // Läuft gerade eine Aufnahme (Knopf während des Zuhörens), sofort abbrechen.
+            if (on && _status.value == AssistantStatus.LISTENING) {
+                job?.cancel()
+                _status.value = AssistantStatus.IDLE
+            }
+            append(ChatMessage.Role.NOTICE, if (on) "Privatsphäre an: Mikrofon und Kamera sind aus." else "Privatsphäre aus: Aether hört wieder auf „Aether“.")
+        }
+    }
+
+    /**
+     * Systemschritt ausführen. [deferred] sammelt Schritte, die erst NACH der Sprachausgabe laufen sollen
+     * (Sperren, Bildschirmschoner); null = sofort ausführen. Rückgabe: kurze Meldung oder null.
+     */
+    private suspend fun runSystemStep(step: com.aether.home.core.routines.SystemStep, deferred: MutableList<() -> Unit>?): String? {
+        return when (step) {
+            SystemStep.CLOSE_APPS -> if (c.launcher.temporaryApps.value.isNotEmpty()) { c.launcher.returnToDashboard(); "Apps geschlossen" } else null
+            SystemStep.SCREENSAVER -> { val a = { c.presence.sleepNow() }; if (deferred != null) deferred += a else a(); "Nacht-Bildschirm" }
+            SystemStep.LOCK -> {
+                if (!c.systemAccess.isAdmin() && !com.aether.home.system.AetherAccessibilityService.isRunning) "Sperren braucht die Freigabe „Geräteadministrator“ (Einstellungen → Systemverwaltung)"
+                else { val a = { c.systemAccess.lockScreen(); Unit }; if (deferred != null) deferred += a else a(); "Bildschirm gesperrt" }
+            }
+            SystemStep.DND_ON -> if (c.systemAccess.setDoNotDisturb(true)) "Nicht stören an" else if (deferred == null) "Für „Nicht stören“ brauche ich die Freigabe (Einstellungen → Systemverwaltung)." else null
+            SystemStep.DND_OFF -> if (c.systemAccess.setDoNotDisturb(false)) "Nicht stören aus" else if (deferred == null) "Für „Nicht stören“ brauche ich die Freigabe (Einstellungen → Systemverwaltung)." else null
+            SystemStep.ALARM_CHECK -> c.household.nextAlarm()?.let { (_, at) ->
+                val day = when (at.toLocalDate()) {
+                    java.time.LocalDate.now() -> "heute"
+                    java.time.LocalDate.now().plusDays(1) -> "morgen"
+                    else -> at.format(java.time.format.DateTimeFormatter.ofPattern("EEEE", java.util.Locale.GERMAN))
+                }
+                "Dein Wecker klingelt $day um ${at.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))} Uhr"
+            } ?: "Es ist kein Wecker gestellt"
+            SystemStep.BRIEFING -> { val (text, card) = c.proactive.composeBriefing(); c.proactive.showCard(card); text }
+            SystemStep.PRIVACY_ON -> { setPrivacy(true); if (deferred == null) "Privatsphäre ist an – Mikrofon und Kamera sind aus. Zum Beenden den roten Knopf antippen." else "Privatsphäre an" }
+            SystemStep.PRIVACY_OFF -> { setPrivacy(false); "Privatsphäre ist aus." }
+            SystemStep.RADIO_OFF -> if (c.radio.ui.value.playing) { c.radio.stop(); "Radio aus" } else null
+        }
+    }
+
+    // ───────────── Routinen ─────────────
+
+    private suspend fun runRoutine(r: com.aether.home.core.routines.Routine) {
+        inConversation = false
+        _status.value = AssistantStatus.THINKING
+        val lines = mutableListOf<String>()
+        val spoken = mutableListOf<String>()
+        val deferred = mutableListOf<() -> Unit>()
+        for (step in r.steps) {
+            if (step.type == com.aether.home.core.routines.RoutineStep.SYSTEM) {
+                val sys = com.aether.home.core.routines.SystemStep.of(step.value) ?: continue
+                val msg = runSystemStep(sys, deferred) ?: continue
+                lines += "✓ $msg"
+                if (sys == com.aether.home.core.routines.SystemStep.ALARM_CHECK || sys == com.aether.home.core.routines.SystemStep.BRIEFING) spoken += msg
+            } else {
+                lines += runStepCommand(step.value)
+            }
+        }
+        val final = r.reply.ifBlank { if (spoken.isEmpty()) "Routine „${r.name}“ erledigt." else "" }
+        val speech = (spoken + final).filter { it.isNotBlank() }.joinToString(". ") { it.trimEnd('.') } + "."
+        _messages.update { (it + ChatMessage(nextId++, ChatMessage.Role.AETHER, speech, lines)).takeLast(MAX_HISTORY) }
+        lastReply = speech
+        if (r.steps.none { it.value == com.aether.home.core.routines.SystemStep.BRIEFING.id }) {
+            c.proactive.showCard(com.aether.home.core.cards.AnswerCard.of(com.aether.home.core.cards.CardKind.ROUTINE, r.name, "Routine", lines))
+        }
+        _status.value = AssistantStatus.IDLE
+        speak(speech)
+        if (deferred.isNotEmpty()) {
+            withTimeoutOrNull(20_000) { c.voice.speaking.first { !it } }
+            deferred.forEach { runCatching { it() } }
+        }
+    }
+
+    /** Ein Routinen-Schritt als Befehl – ohne Rückfrage (die Routine wurde bewusst gestartet), aber nie Nachrichten. */
+    private suspend fun runStepCommand(text: String): String {
+        c.householdAssistant.handle(text)?.let { return "✓ ${it.text}" }
+        val m = c.connectors.match(text)?.takeIf { it.confidence >= MIN_CONFIDENCE } ?: return "– $text: kein passender Skill aktiv"
+        val conn = c.connectors.get(m.connectorId) ?: return "– $text: Skill fehlt"
+        val action = conn.manifest.action(m.actionId) ?: return "– $text"
+        if (action.risk == ActionRisk.HIGH) return "– $text: Nachrichten nur mit Bestätigung"
+        return when (val r = c.executor.execute(conn.id, action.id, m.params, com.aether.home.core.settings.DetailLevel.BRIEF)) {
+            is ActionResult.Done -> "✓ ${r.message}"
+            is ActionResult.Failed -> "✗ $text: ${r.message}"
+            is ActionResult.NeedsSetup -> "✗ $text: ${conn.manifest.name} einrichten"
+            is ActionResult.NeedsInput -> "✗ $text: Angaben fehlen"
+            is ActionResult.NeedsPermission -> "✗ $text: Berechtigung fehlt"
+        }
+    }
+
+    /** Befehl im Hintergrund (Akku-Schutz-Steckdose) – nur Hinweis im Verlauf. */
+    private fun runSilently(text: String) {
+        viewModelScope.launch {
+            val line = runStepCommand(text)
+            append(ChatMessage.Role.NOTICE, "Akku-Schutz: $line")
+        }
+    }
+
+    // ───────────── Intercom & Quick-Drop ─────────────
+
+    private suspend fun handleLink(cmd: com.aether.home.core.sync.LinkCommand) {
+        when (cmd) {
+            is com.aether.home.core.sync.LinkCommand.Announce -> reply(c.link.announce(cmd.text))
+            com.aether.home.core.sync.LinkCommand.SendClipboard -> {
+                val clip = runCatching {
+                    c.appContext.getSystemService(android.content.ClipboardManager::class.java).primaryClip?.getItemAt(0)?.coerceToText(c.appContext)?.toString()
+                }.getOrNull()
+                if (clip.isNullOrBlank()) reply("Die Zwischenablage ist leer.") else reply(c.link.sendText(clip))
+            }
+            com.aether.home.core.sync.LinkCommand.ShowInbox -> {
+                val items = c.link.inbox.value
+                if (items.isEmpty()) { reply("Es ist nichts angekommen."); return }
+                val lines = items.take(6).map { com.aether.home.core.sync.DropLogic.describe(it) }
+                _messages.update { (it + ChatMessage(nextId++, ChatMessage.Role.AETHER, "Zuletzt empfangen:", lines)).takeLast(MAX_HISTORY) }
+                c.proactive.showCard(com.aether.home.core.cards.AnswerCard.of(com.aether.home.core.cards.CardKind.DROP, "Quick-Drop", "${items.size} empfangen", lines, listOf("Neuestes öffnen" to "@drop:${items.first().id}")))
+                speak("${items.size} Elemente empfangen. Das neueste: ${com.aether.home.core.sync.DropLogic.describe(items.first())}")
+            }
         }
     }
 

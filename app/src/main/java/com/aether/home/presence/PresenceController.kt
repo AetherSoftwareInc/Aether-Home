@@ -52,6 +52,15 @@ class PresenceController(
     /** Wird vom Dienst je Messung aufgerufen; Intervall richtet sich nach dem Energiemodus. */
     @Volatile var analysisIntervalMs: Long = 1_000
 
+    /** Privatsphäre-Modus: Kamera bleibt aus, egal was eingestellt ist. */
+    @Volatile var privacy = false
+        private set
+
+    private val _arrivals = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    /** Jemand ist (wieder) da bzw. bewegt sich – höchstens einmal pro Minute (Morgen-Briefing). */
+    val arrivals: kotlinx.coroutines.flow.SharedFlow<Unit> = _arrivals
+    private var lastArrivalSignal = 0L
+
     /** Niemand im Raum: Kamera seltener prüfen (spart Akku/Wärme), ein Schritt reicht zum Aufwachen. */
     val effectiveIntervalMs: Long get() = if (_ui.value.present) analysisIntervalMs else (analysisIntervalMs * 3).coerceAtMost(4_000)
 
@@ -68,8 +77,14 @@ class PresenceController(
         if (!newConfig.enabled && old.enabled) stop()
     }
 
+    fun setPrivacy(on: Boolean) {
+        if (privacy == on) return
+        privacy = on
+        if (on) stop() else if (config.enabled) start()
+    }
+
     fun start() {
-        if (!config.enabled) return
+        if (!config.enabled || privacy) return
         if (!hasCameraPermission()) {
             _ui.update { it.copy(running = false, error = "Kamera-Freigabe fehlt (Einstellungen → Berechtigungen)") }
             return
@@ -110,12 +125,14 @@ class PresenceController(
 
     internal fun onMotion(score: Float) {
         val t = now()
+        val motionBefore = tracker.lastMotionAtMs
         when (tracker.onMeasurement(score, t)) {
             PresenceTracker.Event.BECAME_ABSENT -> onAbsent()
             PresenceTracker.Event.BECAME_PRESENT -> onPresent()
             null -> Unit
         }
         _ui.update { it.copy(present = tracker.state == PresenceTracker.State.PRESENT, lastMotionAgoSec = (t - tracker.lastMotionAtMs) / 1000) }
+        if (tracker.lastMotionAtMs != motionBefore) signalArrival(t)
     }
 
     /** Berührungen zählen auch als Anwesenheit. */
@@ -139,7 +156,14 @@ class PresenceController(
         _ui.update { it.copy(present = false) }
     }
 
+    private fun signalArrival(t: Long) {
+        if (t - lastArrivalSignal < 60_000) return
+        lastArrivalSignal = t
+        _arrivals.tryEmit(Unit)
+    }
+
     private fun onPresent() {
+        signalArrival(now())
         _ui.update { it.copy(present = true, sleeping = false) }
         idle.onUserActivity()
     }

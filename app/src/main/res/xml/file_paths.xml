@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- FileProvider: nur diese App-privaten Ordner können geteilt werden (WhatsApp/Messenger-Anhänge, Quick-Drop). -->
+<paths>
+    <cache-path name="share" path="share/" />
+    <files-path name="drop" path="drop/" />
+</paths>

@@ -29,6 +29,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AdminPanelSettings
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Extension
@@ -93,6 +96,9 @@ private enum class SettingsSection(val label: String, val subtitle: String, val 
     ASSISTANT("Wake-Word", "Aktivierungswort & Aussprache", Icons.Rounded.Mic),
     AI("KI-Modell", "Lokale KI, Live-Gespräch, Kontext", Icons.Rounded.Psychology),
     DASHBOARD("Dashboard-Modus", "Dauer-Hören, Autostart, Startbildschirm", Icons.Rounded.Dashboard),
+    ROUTINES("Routinen & Briefing", "Gute Nacht, Morgen-Update, Akku-Schutz", Icons.Rounded.Bolt),
+    LINK("Intercom & Quick-Drop", "Zweites Gerät im WLAN koppeln", Icons.Rounded.Wifi),
+    SYSTEM("Systemverwaltung", "Privatsphäre, Device Admin, Freigaben", Icons.Rounded.AdminPanelSettings),
     CONNECTORS("Konnektoren", "Store, Updates, Quellen", Icons.Rounded.Extension),
     ENERGY("Energie", "Leistung, Ausgewogen, Akku sparen", Icons.Rounded.BatteryChargingFull),
     SCREENSAVER("Bildschirmschoner", "Karten & Wartezeit", Icons.Rounded.Wallpaper),
@@ -154,6 +160,9 @@ fun SettingsScreen(onBack: () -> Unit, onOpenLegal: () -> Unit, onOpenStore: () 
                         SettingsSection.ENERGY -> EnergySection()
                         SettingsSection.ASSISTANT -> AssistantSettingsSection()
                         SettingsSection.DASHBOARD -> DashboardSection()
+                        SettingsSection.ROUTINES -> RoutinesSection()
+                        SettingsSection.LINK -> LinkSection()
+                        SettingsSection.SYSTEM -> SystemSection()
                         SettingsSection.AI -> AiSection()
                         SettingsSection.VOICE -> VoiceSection()
                         SettingsSection.SCREENSAVER -> ScreensaverSection()

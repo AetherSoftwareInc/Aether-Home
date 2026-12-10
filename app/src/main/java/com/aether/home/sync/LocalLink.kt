@@ -1,0 +1,528 @@
+package com.aether.home.sync
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.net.nsd.NsdManager
+import android.net.nsd.NsdServiceInfo
+import android.os.Build
+import com.aether.home.core.messaging.FileRequests
+import com.aether.home.core.sync.Announcement
+import com.aether.home.core.sync.DropItem
+import com.aether.home.core.sync.DropKind
+import com.aether.home.core.sync.DropLogic
+import com.aether.home.core.sync.DropPayload
+import com.aether.home.core.sync.LinkPing
+import com.aether.home.core.sync.LinkProtocol
+import com.aether.home.data.SettingsRepository
+import com.aether.home.media.SharedFile
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.builtins.ListSerializer
+import java.io.BufferedInputStream
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.InputStream
+import java.io.OutputStream
+import java.net.HttpURLConnection
+import java.net.InetSocketAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.net.SocketTimeoutException
+import java.net.URL
+import java.net.URLDecoder
+import java.net.URLEncoder
+import java.security.MessageDigest
+import java.util.UUID
+
+/** Ein anderes Aether-Gerät im Heimnetz. */
+data class LinkPeer(val name: String, val host: String, val port: Int, val mode: String = "")
+
+data class LinkUi(
+    val enabled: Boolean = false,
+    val running: Boolean = false,
+    val port: Int = 0,
+    val name: String = "",
+    val peers: List<LinkPeer> = emptyList(),
+    val searching: Boolean = false,
+    val error: String? = null,
+)
+
+/** Eingehende Ereignisse für die Oberfläche/Sprachausgabe. */
+sealed interface LinkEvent {
+    data class Announce(val from: String, val text: String) : LinkEvent
+    data class Audio(val from: String, val file: File) : LinkEvent
+    data class Dropped(val item: DropItem) : LinkEvent
+}
+
+/**
+ * Intercom & Quick-Drop zwischen zwei Aether-Geräten im Heimnetz – ohne Cloud.
+ *
+ *  - Server: ein ServerSocket mit kleinem HTTP-Parser (keine zusätzliche Bibliothek, ~0 RAM im Leerlauf,
+ *    1 wartender Thread). Läuft nur, wenn „Lokale Kopplung“ eingeschaltet und ein Kopplungscode gesetzt ist.
+ *  - Erkennung: NSD (mDNS) – Registrierung, solange der Server läuft; Suche nur auf Anforderung (max. 8 s).
+ *  - Sicherheit: nur private IP-Adressen, HMAC-Signatur mit dem Kopplungscode, Größenlimits,
+ *    Dateien landen ausschließlich in filesDir/drop/ (App-privat).
+ */
+class LocalLink(
+    private val context: Context,
+    private val settings: SettingsRepository,
+    private val scope: CoroutineScope,
+) {
+    private val nsd = context.getSystemService(NsdManager::class.java)
+    private val dropDir get() = File(context.filesDir, "drop").apply { mkdirs() }
+    private val indexFile get() = File(dropDir, "index.json")
+
+    private val _ui = MutableStateFlow(LinkUi())
+    val ui: StateFlow<LinkUi> = _ui.asStateFlow()
+
+    private val _inbox = MutableStateFlow<List<DropItem>>(emptyList())
+    val inbox: StateFlow<List<DropItem>> = _inbox.asStateFlow()
+
+    private val _events = MutableSharedFlow<LinkEvent>(extraBufferCapacity = 8)
+    val events: SharedFlow<LinkEvent> = _events.asSharedFlow()
+
+    @Volatile private var code = ""
+    @Volatile private var deviceName = defaultName()
+    @Volatile private var deviceMode = ""
+    private var server: ServerSocket? = null
+    private var serverJob: Job? = null
+    private var registration: NsdManager.RegistrationListener? = null
+    private val connections = Semaphore(4)
+
+    fun start() {
+        scope.launch(Dispatchers.IO) { _inbox.value = loadIndex() }
+        scope.launch {
+            settings.settings
+                .map { Triple(it.linkEnabled && LinkProtocol.isValidCode(it.linkCode), it.linkCode, it.linkName.ifBlank { defaultName() }) to (it.deviceMode?.name ?: "") }
+                .distinctUntilChanged()
+                .collect { (cfg, mode) ->
+                    val (on, c, name) = cfg
+                    code = c
+                    deviceMode = mode
+                    val renamed = name != deviceName
+                    deviceName = name
+                    _ui.update { it.copy(enabled = on, name = name) }
+                    if (on && (server == null || renamed)) { stopServer(); startServer() }
+                    if (!on) stopServer()
+                }
+        }
+    }
+
+    private fun defaultName(): String = (Build.MODEL ?: "Aether").let { if (it.startsWith("SM-")) "Galaxy ${it.removePrefix("SM-")}" else it }
+
+    // ─────────────────────────────── Server ───────────────────────────────
+
+    private fun startServer() {
+        val socket = runCatching { ServerSocket().apply { reuseAddress = true; bind(InetSocketAddress(0)) } }.getOrElse {
+            _ui.update { s -> s.copy(running = false, error = "Server konnte nicht starten: ${it.message}") }
+            return
+        }
+        server = socket
+        _ui.update { it.copy(running = true, port = socket.localPort, error = null) }
+        register(socket.localPort)
+        serverJob = scope.launch(Dispatchers.IO) {
+            while (isActive && !socket.isClosed) {
+                val client = runCatching { socket.accept() }.getOrNull() ?: break
+                launch { connections.withPermit { runCatching { handle(client) }; runCatching { client.close() } } }
+            }
+        }
+    }
+
+    private fun stopServer() {
+        unregister()
+        runCatching { server?.close() }
+        server = null
+        serverJob?.cancel()
+        serverJob = null
+        _ui.update { it.copy(running = false, port = 0) }
+    }
+
+    private class Request(val method: String, val path: String, val query: Map<String, String>, val headers: Map<String, String>, val body: ByteArray?, val bodyFile: File?, val bodySha: String)
+
+    private fun handle(client: Socket) {
+        client.soTimeout = 15_000
+        val remote = client.inetAddress?.hostAddress.orEmpty()
+        val out = client.getOutputStream()
+        if (!LinkProtocol.isPrivateAddress(remote)) return respond(out, 403, "{\"error\":\"nur Heimnetz\"}")
+        val input = BufferedInputStream(client.getInputStream())
+        val parsed: Request? = try {
+            readRequest(input)
+        } catch (e: SizeException) {
+            return respond(out, 413, "{\"error\":\"zu groß\"}")
+        } catch (e: Exception) {
+            return respond(out, 400, "{\"error\":\"ungültig\"}")
+        }
+        val req = parsed ?: return respond(out, 400, "{\"error\":\"ungültig\"}")
+        try {
+            val ok = LinkProtocol.verify(code, req.headers[LinkProtocol.HEADER_TIME.lowercase()], req.headers[LinkProtocol.HEADER_SIG.lowercase()], req.path + rawQuery(req.query), req.bodySha, System.currentTimeMillis())
+            if (!ok) return respond(out, 401, "{\"error\":\"Kopplungscode passt nicht\"}")
+            val from = req.headers[LinkProtocol.HEADER_FROM.lowercase()]?.let { URLDecoder.decode(it, "UTF-8") }?.take(40) ?: "Aether"
+            when (req.path) {
+                LinkProtocol.PATH_PING -> respond(out, 200, LinkProtocol.json.encodeToString(LinkPing.serializer(), LinkPing(deviceName, deviceMode)))
+                LinkProtocol.PATH_ANNOUNCE -> {
+                    val a = LinkProtocol.json.decodeFromString(Announcement.serializer(), String(req.body ?: ByteArray(0)))
+                    _events.tryEmit(LinkEvent.Announce(from, a.text.take(LinkProtocol.MAX_TEXT)))
+                    respond(out, 200, "{\"ok\":true}")
+                }
+                LinkProtocol.PATH_DROP -> {
+                    val d = LinkProtocol.json.decodeFromString(DropPayload.serializer(), String(req.body ?: ByteArray(0)))
+                    val text = d.text.take(LinkProtocol.MAX_TEXT)
+                    val item = DropItem(UUID.randomUUID().toString().take(8), DropLogic.kindOf(text), from, text = text, receivedAt = System.currentTimeMillis())
+                    addToInbox(item)
+                    copyToClipboard(text)
+                    _events.tryEmit(LinkEvent.Dropped(item))
+                    respond(out, 200, "{\"ok\":true}")
+                }
+                LinkProtocol.PATH_FILE, LinkProtocol.PATH_AUDIO -> {
+                    val tmp = req.bodyFile ?: return respond(out, 400, "{\"error\":\"leer\"}")
+                    val audio = req.path == LinkProtocol.PATH_AUDIO
+                    val name = LinkProtocol.safeFileName(req.query["name"] ?: if (audio) "durchsage.m4a" else "datei")
+                    val id = UUID.randomUUID().toString().take(8)
+                    val target = File(dropDir, "${id}_$name")
+                    if (!tmp.renameTo(target)) { tmp.copyTo(target, overwrite = true); tmp.delete() }
+                    val mime = req.query["mime"]?.takeIf { it.matches(Regex("^[\\w.+-]+/[\\w.+-]+$")) } ?: FileRequests.mimeForName(name)
+                    if (audio) {
+                        _events.tryEmit(LinkEvent.Audio(from, target))
+                    } else {
+                        val item = DropItem(id, DropKind.FILE, from, fileName = target.name, mime = mime, size = target.length(), receivedAt = System.currentTimeMillis())
+                        addToInbox(item)
+                        _events.tryEmit(LinkEvent.Dropped(item))
+                    }
+                    respond(out, 200, "{\"ok\":true}")
+                }
+                else -> respond(out, 404, "{\"error\":\"unbekannt\"}")
+            }
+        } catch (e: Exception) {
+            respond(out, 400, "{\"error\":\"ungültige Daten\"}")
+        } finally {
+            req.bodyFile?.takeIf { it.exists() && it.parentFile == context.cacheDir }?.delete()
+        }
+    }
+
+    private class SizeException : Exception()
+
+    private fun readLine(input: InputStream): String? {
+        val sb = StringBuilder()
+        while (true) {
+            val b = input.read()
+            if (b == -1) return if (sb.isEmpty()) null else sb.toString()
+            if (b == '\n'.code) return sb.toString().trimEnd('\r')
+            sb.append(b.toChar())
+            if (sb.length > 4096) throw SizeException()
+        }
+    }
+
+    private fun readRequest(input: InputStream): Request? {
+        val first = readLine(input) ?: return null
+        val parts = first.split(' ')
+        if (parts.size < 2) return null
+        val method = parts[0]
+        val target = parts[1]
+        val path = target.substringBefore('?')
+        val query = target.substringAfter('?', "").split('&').filter { it.contains('=') }.associate {
+            URLDecoder.decode(it.substringBefore('='), "UTF-8") to URLDecoder.decode(it.substringAfter('='), "UTF-8")
+        }
+        val headers = HashMap<String, String>()
+        while (true) {
+            val line = readLine(input) ?: break
+            if (line.isEmpty()) break
+            if (headers.size > 40) throw SizeException()
+            val i = line.indexOf(':')
+            if (i > 0) headers[line.substring(0, i).trim().lowercase()] = line.substring(i + 1).trim()
+        }
+        val len = headers["content-length"]?.toLongOrNull() ?: 0L
+        val limit = when (path) {
+            LinkProtocol.PATH_FILE -> LinkProtocol.MAX_FILE_BYTES
+            LinkProtocol.PATH_AUDIO -> LinkProtocol.MAX_AUDIO_BYTES
+            else -> 16_384L
+        }
+        if (len < 0 || len > limit) throw SizeException()
+        val md = MessageDigest.getInstance("SHA-256")
+        return if (path == LinkProtocol.PATH_FILE || path == LinkProtocol.PATH_AUDIO) {
+            // Große Inhalte direkt auf den Datenträger (App-Cache) – nie komplett in den RAM.
+            val tmp = File.createTempFile("drop", ".part", context.cacheDir)
+            tmp.outputStream().use { o -> copyExact(input, o, len, md) }
+            Request(method, path, query, headers, null, tmp, hex(md.digest()))
+        } else {
+            val buf = ByteArrayOutputStream(len.toInt())
+            copyExact(input, buf, len, md)
+            Request(method, path, query, headers, buf.toByteArray(), null, hex(md.digest()))
+        }
+    }
+
+    private fun copyExact(input: InputStream, out: OutputStream, len: Long, md: MessageDigest) {
+        val buf = ByteArray(16 * 1024)
+        var left = len
+        while (left > 0) {
+            val n = input.read(buf, 0, minOf(buf.size.toLong(), left).toInt())
+            if (n < 0) throw java.io.EOFException()
+            out.write(buf, 0, n)
+            md.update(buf, 0, n)
+            left -= n
+        }
+    }
+
+    private fun hex(b: ByteArray) = b.joinToString("") { "%02x".format(it) }
+
+    private fun rawQuery(q: Map<String, String>): String =
+        if (q.isEmpty()) "" else "?" + q.entries.sortedBy { it.key }.joinToString("&") { "${it.key}=${it.value}" }
+
+    private fun respond(out: OutputStream, code: Int, json: String) {
+        val body = json.toByteArray()
+        val head = "HTTP/1.1 $code ${if (code == 200) "OK" else "Error"}\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n"
+        runCatching { out.write(head.toByteArray()); out.write(body); out.flush() }
+    }
+
+    // ─────────────────────────────── NSD ───────────────────────────────
+
+    private fun register(listenPort: Int) {
+        val info = NsdServiceInfo()
+        info.serviceName = "Aether ${deviceName}".take(60)
+        info.serviceType = LinkProtocol.SERVICE_TYPE
+        info.port = listenPort
+        val l = object : NsdManager.RegistrationListener {
+            override fun onServiceRegistered(i: NsdServiceInfo) = Unit
+            override fun onRegistrationFailed(i: NsdServiceInfo, e: Int) { _ui.update { it.copy(error = "Im Heimnetz nicht sichtbar (Fehler $e)") } }
+            override fun onServiceUnregistered(i: NsdServiceInfo) = Unit
+            override fun onUnregistrationFailed(i: NsdServiceInfo, e: Int) = Unit
+        }
+        registration = l
+        runCatching { nsd.registerService(info, NsdManager.PROTOCOL_DNS_SD, l) }
+    }
+
+    private fun unregister() {
+        registration?.let { l -> runCatching { nsd.unregisterService(l) } }
+        registration = null
+    }
+
+    /** Sucht andere Aether-Geräte (höchstens [timeoutMs]). Eigene Instanz wird herausgefiltert. */
+    suspend fun discover(timeoutMs: Long = 6_000): List<LinkPeer> {
+        _ui.update { it.copy(searching = true) }
+        val found = java.util.concurrent.ConcurrentHashMap<String, LinkPeer>()
+        val resolveLock = Semaphore(1)
+        val listener = object : NsdManager.DiscoveryListener {
+            override fun onDiscoveryStarted(t: String) = Unit
+            override fun onDiscoveryStopped(t: String) = Unit
+            override fun onStartDiscoveryFailed(t: String, e: Int) = Unit
+            override fun onStopDiscoveryFailed(t: String, e: Int) = Unit
+            override fun onServiceLost(i: NsdServiceInfo) = Unit
+            override fun onServiceFound(i: NsdServiceInfo) {
+                if (i.serviceName == "Aether ${deviceName}".take(60)) return
+                scope.launch(Dispatchers.IO) {
+                    resolveLock.withPermit {
+                        // resolveService erlaubt nur eine Auflösung gleichzeitig
+                        val done = kotlinx.coroutines.CompletableDeferred<NsdServiceInfo?>()
+                        @Suppress("DEPRECATION")
+                        runCatching {
+                            nsd.resolveService(i, object : NsdManager.ResolveListener {
+                                override fun onResolveFailed(s: NsdServiceInfo, e: Int) { done.complete(null) }
+                                override fun onServiceResolved(s: NsdServiceInfo) { done.complete(s) }
+                            })
+                        }.onFailure { done.complete(null) }
+                        val r = kotlinx.coroutines.withTimeoutOrNull(3_000) { done.await() } ?: return@withPermit
+                        @Suppress("DEPRECATION")
+                        val host = r.host?.hostAddress ?: return@withPermit
+                        if (!LinkProtocol.isPrivateAddress(host) || r.port == _ui.value.port && isOwnAddress(host)) return@withPermit
+                        val name = r.serviceName.removePrefix("Aether ").ifBlank { host }
+                        found[host] = LinkPeer(name, host, r.port)
+                    }
+                }
+            }
+        }
+        runCatching { nsd.discoverServices(LinkProtocol.SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, listener) }
+            .onFailure { _ui.update { s -> s.copy(searching = false, error = "Suche nicht möglich: ${it.message}") }; return emptyList() }
+        kotlinx.coroutines.delay(timeoutMs)
+        runCatching { nsd.stopServiceDiscovery(listener) }
+        // Erreichbarkeit + Name/Modus bestätigen (Ping mit Signatur = gleicher Kopplungscode).
+        val peers = found.values.mapNotNull { p -> ping(p) }
+        _ui.update { it.copy(peers = peers, searching = false) }
+        return peers
+    }
+
+    private fun isOwnAddress(host: String): Boolean = runCatching {
+        java.net.NetworkInterface.getNetworkInterfaces().toList().flatMap { it.inetAddresses.toList() }.any { it.hostAddress == host }
+    }.getOrDefault(false)
+
+    private suspend fun ping(p: LinkPeer): LinkPeer? {
+        val r = post(p, LinkProtocol.PATH_PING, emptyMap(), ByteArray(0), "application/json") ?: return null
+        if (r.first != 200) return null
+        val info = runCatching { LinkProtocol.json.decodeFromString(LinkPing.serializer(), r.second) }.getOrNull() ?: return null
+        return p.copy(name = info.name, mode = info.mode)
+    }
+
+    // ─────────────────────────────── Client ───────────────────────────────
+
+    /** Ziel: bevorzugt das stationäre Gerät; sonst das erste gefundene. */
+    suspend fun target(): LinkPeer? {
+        val known = _ui.value.peers.ifEmpty { discover() }
+        return known.firstOrNull { it.mode == "STATIONARY" } ?: known.firstOrNull()
+    }
+
+    suspend fun announce(text: String): String {
+        if (!_ui.value.enabled) return "Die lokale Kopplung ist aus (Einstellungen → Intercom & Quick-Drop)."
+        val peers = _ui.value.peers.ifEmpty { discover() }
+        if (peers.isEmpty()) return "Ich finde kein anderes Aether-Gerät im WLAN."
+        val body = LinkProtocol.json.encodeToString(Announcement.serializer(), Announcement(deviceName, text.take(LinkProtocol.MAX_TEXT))).toByteArray()
+        val ok = peers.count { post(it, LinkProtocol.PATH_ANNOUNCE, emptyMap(), body, "application/json")?.first == 200 }
+        return if (ok > 0) "Durchsage an ${peers.filterIndexed { i, _ -> i < ok }.joinToString { it.name }} gesendet." else "Die Durchsage kam nicht an – stimmt der Kopplungscode?"
+    }
+
+    suspend fun sendText(text: String): String {
+        val peer = target() ?: return noPeer()
+        val body = LinkProtocol.json.encodeToString(DropPayload.serializer(), DropPayload(deviceName, text.take(LinkProtocol.MAX_TEXT))).toByteArray()
+        return when (post(peer, LinkProtocol.PATH_DROP, emptyMap(), body, "application/json")?.first) {
+            200 -> "An ${peer.name} geschickt."
+            401 -> "${peer.name} lehnt ab – der Kopplungscode stimmt nicht überein."
+            else -> "${peer.name} ist gerade nicht erreichbar."
+        }
+    }
+
+    suspend fun sendFile(file: SharedFile): String {
+        val peer = target() ?: return noPeer()
+        if (file.size > LinkProtocol.MAX_FILE_BYTES) return "Die Datei ist zu groß (max. 25 MB)."
+        // Inhalt einmal in den Cache kopieren (Hash für die Signatur), dann streamen.
+        val tmp = withContext(Dispatchers.IO) {
+            val f = File.createTempFile("send", ".part", context.cacheDir)
+            runCatching { context.contentResolver.openInputStream(file.uri)?.use { i -> f.outputStream().use { o -> i.copyTo(o) } } }
+            f
+        }
+        try {
+            if (tmp.length() == 0L || tmp.length() > LinkProtocol.MAX_FILE_BYTES) return "Die Datei konnte nicht gelesen werden oder ist zu groß."
+            val q = mapOf("name" to file.name, "mime" to file.mime)
+            return when (postFile(peer, LinkProtocol.PATH_FILE, q, tmp, file.mime)) {
+                200 -> "„${file.name}“ an ${peer.name} geschickt."
+                401 -> "${peer.name} lehnt ab – der Kopplungscode stimmt nicht überein."
+                413 -> "Die Datei ist zu groß."
+                else -> "${peer.name} ist gerade nicht erreichbar."
+            }
+        } finally {
+            tmp.delete()
+        }
+    }
+
+    suspend fun sendAudio(file: File): String {
+        if (!_ui.value.enabled) return "Die lokale Kopplung ist aus (Einstellungen → Intercom & Quick-Drop)."
+        val peers = _ui.value.peers.ifEmpty { discover() }
+        if (peers.isEmpty()) return noPeer()
+        val ok = peers.count { postFile(it, LinkProtocol.PATH_AUDIO, mapOf("name" to "durchsage.m4a", "mime" to "audio/mp4"), file, "audio/mp4") == 200 }
+        return if (ok > 0) "Sprach-Durchsage gesendet." else "Die Durchsage kam nicht an."
+    }
+
+    private fun noPeer() = if (!_ui.value.enabled) "Die lokale Kopplung ist aus (Einstellungen → Intercom & Quick-Drop)." else "Ich finde kein anderes Aether-Gerät im WLAN."
+
+    private fun headers(path: String, sha: String): Map<String, String> {
+        val t = System.currentTimeMillis()
+        return mapOf(
+            LinkProtocol.HEADER_TIME to t.toString(),
+            LinkProtocol.HEADER_SIG to LinkProtocol.sign(code, t, path, sha),
+            LinkProtocol.HEADER_FROM to URLEncoder.encode(deviceName, "UTF-8"),
+        )
+    }
+
+    private fun url(p: LinkPeer, path: String, q: Map<String, String>): Pair<String, String> {
+        val raw = rawQuery(q)
+        val enc = if (q.isEmpty()) "" else "?" + q.entries.sortedBy { it.key }.joinToString("&") { "${URLEncoder.encode(it.key, "UTF-8")}=${URLEncoder.encode(it.value, "UTF-8")}" }
+        val host = if (p.host.contains(':')) "[${p.host}]" else p.host
+        return "http://$host:${p.port}$path$enc" to (path + raw)
+    }
+
+    private suspend fun post(p: LinkPeer, path: String, q: Map<String, String>, body: ByteArray, mime: String): Pair<Int, String>? = withContext(Dispatchers.IO) {
+        val (u, signed) = url(p, path, q)
+        runCatching {
+            val c = (URL(u).openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"; connectTimeout = 4_000; readTimeout = 8_000; doOutput = true; useCaches = false
+                instanceFollowRedirects = false
+                setRequestProperty("Content-Type", mime)
+                headers(signed, LinkProtocol.sha256Hex(body)).forEach { (k, v) -> setRequestProperty(k, v) }
+                setFixedLengthStreamingMode(body.size)
+            }
+            try {
+                c.outputStream.use { it.write(body) }
+                val code = c.responseCode
+                val text = (if (code < 400) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText().take(4096) }.orEmpty()
+                code to text
+            } finally { c.disconnect() }
+        }.getOrNull()
+    }
+
+    private suspend fun postFile(p: LinkPeer, path: String, q: Map<String, String>, file: File, mime: String): Int? = withContext(Dispatchers.IO) {
+        val (u, signed) = url(p, path, q)
+        val sha = file.inputStream().use { i ->
+            val md = MessageDigest.getInstance("SHA-256"); val b = ByteArray(16 * 1024)
+            while (true) { val n = i.read(b); if (n < 0) break; md.update(b, 0, n) }
+            hex(md.digest())
+        }
+        runCatching {
+            val c = (URL(u).openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"; connectTimeout = 4_000; readTimeout = 60_000; doOutput = true; useCaches = false
+                instanceFollowRedirects = false
+                setRequestProperty("Content-Type", mime)
+                headers(signed, sha).forEach { (k, v) -> setRequestProperty(k, v) }
+                setFixedLengthStreamingMode(file.length())
+            }
+            try {
+                c.outputStream.use { o -> file.inputStream().use { it.copyTo(o) } }
+                c.responseCode
+            } finally { c.disconnect() }
+        }.getOrNull()
+    }
+
+    // ─────────────────────────────── Posteingang ───────────────────────────────
+
+    private fun addToInbox(item: DropItem) {
+        val (keep, drop) = DropLogic.trim(listOf(item) + _inbox.value)
+        drop.filter { it.fileName.isNotEmpty() }.forEach { File(dropDir, it.fileName).delete() }
+        _inbox.value = keep
+        saveIndex(keep)
+    }
+
+    fun remove(id: String) {
+        val item = _inbox.value.firstOrNull { it.id == id } ?: return
+        if (item.fileName.isNotEmpty()) File(dropDir, item.fileName).delete()
+        _inbox.value = _inbox.value.filterNot { it.id == id }
+        saveIndex(_inbox.value)
+    }
+
+    fun clearInbox() {
+        dropDir.listFiles()?.forEach { it.delete() }
+        _inbox.value = emptyList()
+    }
+
+    fun fileOf(item: DropItem): File? = item.fileName.takeIf { it.isNotEmpty() }?.let { File(dropDir, it) }?.takeIf { it.exists() }
+
+    /** Neueste empfangene Datei passender Art (für „schick das Bild an …“). */
+    fun latestFile(kindMatches: (String) -> Boolean): Pair<DropItem, File>? =
+        _inbox.value.filter { it.kind == DropKind.FILE && kindMatches(it.mime) }.firstNotNullOfOrNull { i -> fileOf(i)?.let { i to it } }
+
+    private fun copyToClipboard(text: String) {
+        scope.launch(Dispatchers.Main) {
+            runCatching { context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Aether Quick-Drop", text)) }
+        }
+    }
+
+    private val listSer = ListSerializer(DropItem.serializer())
+
+    private fun loadIndex(): List<DropItem> = runCatching {
+        LinkProtocol.json.decodeFromString(listSer, indexFile.readText())
+    }.getOrDefault(emptyList())
+
+    private fun saveIndex(list: List<DropItem>) {
+        scope.launch(Dispatchers.IO) { runCatching { indexFile.writeText(LinkProtocol.json.encodeToString(listSer, list)) } }
+    }
+}

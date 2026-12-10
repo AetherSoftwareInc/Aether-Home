@@ -194,6 +194,30 @@ class HouseholdRepository(
     fun clearDone() = mutate { s -> s.copy(shopping = s.shopping.filterNot { it.done }) }
     fun clearList() = mutate { it.copy(shopping = emptyList()) }
 
+    // ── Notizen ──
+    fun addNote(text: String): ShoppingItem? {
+        val t = text.trim().replaceFirstChar { it.uppercase() }.take(300)
+        if (t.isEmpty()) return null
+        val item = ShoppingItem(newId(), t)
+        mutate { s -> s.copy(notes = (s.notes + item).takeLast(MAX_NOTES)) }
+        return item
+    }
+
+    fun removeNotes(query: String): List<String> {
+        val removed = mutableListOf<String>()
+        mutate { s ->
+            s.copy(notes = s.notes.filterNot { n ->
+                val hit = n.text.contains(query, true) || query.contains(n.text, true)
+                if (hit) removed += n.text
+                hit
+            })
+        }
+        return removed
+    }
+
+    fun deleteNote(id: String) = mutate { s -> s.copy(notes = s.notes.filterNot { it.id == id }) }
+    fun clearNotes() = mutate { it.copy(notes = emptyList()) }
+
     // ── Klingeln ──
 
     /** Vom [HouseholdReceiver] aufgerufen, wenn ein geplanter Zeitpunkt erreicht ist. */
@@ -254,5 +278,9 @@ class HouseholdRepository(
                 mutate { st -> st.copy(alarms = st.alarms.map { if (it.id == a.id) it.copy(enabled = false) else it }) }
             } else if (a.enabled) scheduler.scheduleAlarm(a)
         }
+    }
+
+    companion object {
+        const val MAX_NOTES = 50
     }
 }

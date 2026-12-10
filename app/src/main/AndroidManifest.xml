@@ -35,6 +35,11 @@
     <!-- Spezial-Freigaben (in den Android-Einstellungen): -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" /> <!-- Auto-Update der App -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />     <!-- Dashboard nach Abwesenheit nach vorne holen -->
+    <uses-permission
+        android:name="android.permission.WRITE_SETTINGS"
+        tools:ignore="ProtectedPermissions" />                                     <!-- Helligkeit per Sprache (Systemverwaltung) -->
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />  <!-- „Nicht stören“ in Routinen -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" /> <!-- 24/7-Betrieb auf Samsung/One UI -->
 
     <!-- Querformat ist Pflicht; alles andere ist optional. -->
     <uses-feature android:name="android.hardware.screen.landscape" android:required="true" />
@@ -195,6 +200,55 @@
             android:name=".presence.PresenceService"
             android:exported="false"
             android:foregroundServiceType="camera" />
+
+        <!-- Systemverwaltung (optional): nur „Bildschirm sperren“. -->
+        <receiver
+            android:name=".system.AetherAdminReceiver"
+            android:description="@string/admin_description"
+            android:exported="true"
+            android:label="@string/admin_label"
+            android:permission="android.permission.BIND_DEVICE_ADMIN">
+            <meta-data
+                android:name="android.app.device_admin"
+                android:resource="@xml/device_admin" />
+            <intent-filter>
+                <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Bedienungshilfe (optional): Senden nach Bestätigung, Sperren ohne Admin. Nur WhatsApp/Messenger. -->
+        <service
+            android:name=".system.AetherAccessibilityService"
+            android:exported="false"
+            android:label="@string/accessibility_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/accessibility_config" />
+        </service>
+
+        <!-- Unsichtbare Dateiauswahl (Anhänge für WhatsApp/Messenger, Quick-Drop). -->
+        <activity
+            android:name=".media.FilePickerActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:noHistory="false"
+            android:taskAffinity=""
+            android:theme="@style/Theme.AetherHome.Picker" />
+
+        <!-- Teilen von Dateien aus dem App-privaten Speicher (nur cache/share und files/drop). -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
 
         <!-- Ergebnis der Update-Installation (PackageInstaller). -->
         <receiver

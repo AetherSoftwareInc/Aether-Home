@@ -105,6 +105,16 @@ class AppContainer(app: Application) {
     val radio = com.aether.home.media.RadioRepository(app, http, connectivity, appScope)
     val nowPlaying = com.aether.home.media.NowPlayingRepository(app)
 
+    // ── 0.7: Systemverwaltung, Dateiversand, Routinen, Multi-Device ──
+    val systemAccess = com.aether.home.system.SystemAccess(app)
+    val fileShare = com.aether.home.media.FileShare(app)
+    val link = com.aether.home.sync.LocalLink(app, settings, appScope)
+    val intercom = com.aether.home.sync.IntercomAudio(app)
+    val routines = com.aether.home.assistant.RoutineRepository(app, appScope)
+    val proactive = com.aether.home.system.ProactiveController(
+        app, settings, presence, systemStatus, weather, household, connectors, { executor }, appScope,
+    )
+
     /** Zuletzt bekannter Betriebsmodus (für synchrone Abfragen). */
     @Volatile var currentDeviceMode: com.aether.home.core.ai.DeviceMode? = null
         private set
@@ -114,6 +124,21 @@ class AppContainer(app: Application) {
         private set
 
     init {
+        builtins.extra = com.aether.home.connectors.ExtraBuiltins(
+            app, http, household, fileShare, systemAccess,
+            link = { link }, connectors = { connectors },
+            camera = { builtins.snapshotForSharing(front = currentDeviceMode != com.aether.home.core.ai.DeviceMode.MOBILE) },
+        )
+        link.start()
+        proactive.start()
+        fileShare.cleanup()
+        // Privatsphäre-Modus: Mikrofon und Kamera hart aus (sofort, ohne Neustart).
+        appScope.launch {
+            settings.settings.map { it.privacyMode }.distinctUntilChanged().collect { on ->
+                wakeWord.privacy = on
+                presence.setPrivacy(on)
+            }
+        }
         HouseholdNotifications.ensureChannel(app)
         household.rescheduleAll()
         wakeWord.isAppVisible = { bridge.visible }

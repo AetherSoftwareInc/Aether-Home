@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "id": "aether.whatsapp",
   "name": "WhatsApp",
-  "version": "1.0.0",
-  "versionCode": 1,
+  "version": "1.1.0",
+  "versionCode": 2,
   "category": "communication",
   "icon": "chat",
   "author": "Aether Home",
-  "description": "Bereitet WhatsApp-Nachrichten an Kontakte vor und öffnet den Chat – du sendest mit einem Tipp.",
+  "description": "Bereitet WhatsApp-Nachrichten an Kontakte vor – jetzt auch mit Bildern, Präsentationen (PPTX/PDF) und Dokumenten.",
   "tags": [
     "nachrichten",
     "nachricht",
@@ -16,7 +16,14 @@
     "whatsapp",
     "schreiben",
     "senden",
-    "kontakt"
+    "kontakt",
+    "bild",
+    "foto",
+    "datei",
+    "dokument",
+    "praesentation",
+    "pdf",
+    "anhang"
   ],
   "permissions": [
     "contacts"
@@ -52,6 +59,14 @@
       "default": "49",
       "description": "Wird bei Nummern ergänzt, die mit 0 beginnen.",
       "minLevel": 2
+    },
+    {
+      "key": "auto_send",
+      "label": "Nach Bestätigung automatisch senden",
+      "type": "boolean",
+      "default": "false",
+      "description": "Benötigt die Bedienungshilfe „Aether – Senden & Sperren“ (Einstellungen → Systemverwaltung). Aether tippt dann einmal auf Senden – nur nach deinem „Ja“.",
+      "minLevel": 1
     }
   ],
   "actions": [
@@ -126,6 +141,94 @@
       "response": "Wähle in WhatsApp den Chat aus."
     },
     {
+      "id": "send_file",
+      "title": "Datei an Kontakt",
+      "icon": "attach_file",
+      "risk": "high",
+      "since": "1.1.0",
+      "description": "Schickt ein Bild, eine Präsentation oder ein Dokument direkt in den Chat des Kontakts.",
+      "utterances": [
+        "(schick|schicke|sende|send|teile|teil) {file} an {contact} (per|über|ueber|auf|bei|via|mit) whatsapp",
+        "(schick|schicke|sende) (per|über|ueber|via|mit) whatsapp {file} an {contact}"
+      ],
+      "params": [
+        {
+          "name": "file",
+          "label": "Datei (z. B. das Bild, die Präsentation, ein PDF)",
+          "type": "text",
+          "required": true
+        },
+        {
+          "name": "contact",
+          "label": "Kontakt oder Nummer",
+          "type": "contact",
+          "required": true
+        }
+      ],
+      "handler": {
+        "type": "builtin",
+        "builtin": "share.file",
+        "args": {
+          "package": "{setting.package}",
+          "phone": "{contact|intl}"
+        }
+      }
+    },
+    {
+      "id": "send_photo",
+      "title": "Foto aufnehmen & senden",
+      "icon": "photo_camera",
+      "risk": "high",
+      "since": "1.1.0",
+      "description": "Macht ein Foto mit der Kamera und legt es in den Chat des Kontakts.",
+      "utterances": [
+        "(mach|mache|nimm) [ein] (foto|bild) und (schick|schicke|sende) es an {contact} (per|über|ueber|via|mit) whatsapp"
+      ],
+      "params": [
+        {
+          "name": "contact",
+          "label": "Kontakt oder Nummer",
+          "type": "contact",
+          "required": true
+        }
+      ],
+      "handler": {
+        "type": "builtin",
+        "builtin": "share.file",
+        "args": {
+          "package": "{setting.package}",
+          "phone": "{contact|intl}",
+          "file": "jetzt ein foto aufnehmen"
+        }
+      }
+    },
+    {
+      "id": "share_file",
+      "title": "Datei teilen (Chat wählen)",
+      "icon": "share",
+      "risk": "high",
+      "since": "1.1.0",
+      "description": "Übergibt eine Datei an WhatsApp, den Chat wählst du dort.",
+      "utterances": [
+        "(schick|schicke|sende|teile|teil) {file} (per|über|ueber|auf|via|mit) whatsapp"
+      ],
+      "params": [
+        {
+          "name": "file",
+          "label": "Datei (z. B. das Bild, die Präsentation, ein PDF)",
+          "type": "text",
+          "required": true
+        }
+      ],
+      "handler": {
+        "type": "builtin",
+        "builtin": "share.file",
+        "args": {
+          "package": "{setting.package}"
+        }
+      }
+    },
+    {
       "id": "open",
       "title": "WhatsApp öffnen",
       "icon": "open_in_new",
@@ -144,6 +247,7 @@
     }
   ],
   "changelog": [
+    "1.1.0: Bilder, Präsentationen (PPTX/PDF) und Dokumente senden; Foto aufnehmen & senden; optional automatisch senden",
     "1.0.0: Erste Version"
   ]
 }

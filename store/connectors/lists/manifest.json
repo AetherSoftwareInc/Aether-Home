@@ -1,0 +1,186 @@
+{
+  "schemaVersion": 1,
+  "id": "aether.lists",
+  "name": "Notizen & Einkaufsliste",
+  "version": "1.0.0",
+  "versionCode": 1,
+  "category": "organization",
+  "icon": "checklist",
+  "author": "Aether Home",
+  "description": "Einkaufsliste und Notizen per Sprache – als große Karte auf dem Dashboard und per Quick-Drop ans Handy. Alles bleibt lokal auf dem Gerät.",
+  "tags": [
+    "liste",
+    "einkaufsliste",
+    "einkaufen",
+    "notiz",
+    "notizen",
+    "merken",
+    "organisation",
+    "todo",
+    "quick-drop"
+  ],
+  "actions": [
+    {
+      "id": "add",
+      "title": "Auf die Einkaufsliste",
+      "icon": "add_task",
+      "risk": "low",
+      "utterances": [
+        "(setz|setze|schreib|schreibe|pack|tu|füge|fuege) {item} auf (die|meine) (einkaufsliste|liste|einkaufszettel)",
+        "{item} auf (die|meine) einkaufsliste"
+      ],
+      "params": [
+        {
+          "name": "item",
+          "label": "Eintrag",
+          "type": "text",
+          "required": true
+        }
+      ],
+      "handler": {
+        "type": "builtin",
+        "builtin": "lists.add",
+        "args": {
+          "list": "shopping"
+        }
+      }
+    },
+    {
+      "id": "show",
+      "title": "Einkaufsliste zeigen",
+      "icon": "checklist",
+      "risk": "low",
+      "utterances": [
+        "was steht auf (meiner|der) (einkaufsliste|liste)",
+        "(zeig|zeige|lies) [mir] [die|meine] einkaufsliste [vor]"
+      ],
+      "handler": {
+        "type": "builtin",
+        "builtin": "lists.show",
+        "args": {
+          "list": "shopping"
+        }
+      }
+    },
+    {
+      "id": "note_add",
+      "title": "Notiz anlegen",
+      "icon": "sticky_note",
+      "risk": "low",
+      "utterances": [
+        "(notiere|notier|notiz|neue notiz) {item}",
+        "(merk|merke) dir {item}",
+        "(schreib|schreibe) [mir] eine notiz {item}"
+      ],
+      "params": [
+        {
+          "name": "item",
+          "label": "Eintrag",
+          "type": "text",
+          "required": true
+        }
+      ],
+      "handler": {
+        "type": "builtin",
+        "builtin": "lists.add",
+        "args": {
+          "list": "notes"
+        }
+      }
+    },
+    {
+      "id": "notes_show",
+      "title": "Notizen zeigen",
+      "icon": "sticky_note",
+      "risk": "low",
+      "utterances": [
+        "(zeig|zeige|lies) [mir] [meine|die] notizen [vor]",
+        "was habe ich (notiert|mir notiert)",
+        "meine notizen"
+      ],
+      "handler": {
+        "type": "builtin",
+        "builtin": "lists.show",
+        "args": {
+          "list": "notes"
+        }
+      }
+    },
+    {
+      "id": "note_remove",
+      "title": "Notiz löschen",
+      "icon": "delete",
+      "risk": "medium",
+      "utterances": [
+        "(lösche|loesche|entferne|streich|streiche) [die] notiz {item}"
+      ],
+      "params": [
+        {
+          "name": "item",
+          "label": "Eintrag",
+          "type": "text",
+          "required": true
+        }
+      ],
+      "handler": {
+        "type": "builtin",
+        "builtin": "lists.remove",
+        "args": {
+          "list": "notes"
+        }
+      }
+    },
+    {
+      "id": "notes_clear",
+      "title": "Alle Notizen löschen",
+      "icon": "delete",
+      "risk": "medium",
+      "utterances": [
+        "(lösche|loesche) alle notizen"
+      ],
+      "handler": {
+        "type": "builtin",
+        "builtin": "lists.clear",
+        "args": {
+          "list": "notes"
+        }
+      }
+    },
+    {
+      "id": "send_list",
+      "title": "Einkaufsliste ans Handy",
+      "icon": "phone_android",
+      "risk": "medium",
+      "description": "Schickt die Liste per Quick-Drop an das gekoppelte Gerät (Einstellungen → Intercom & Quick-Drop).",
+      "utterances": [
+        "(schick|schicke|sende) [mir] [die|meine] einkaufsliste (ans|aufs|an das|auf das|auf mein|an mein) (handy|telefon|smartphone|dashboard|tablet)"
+      ],
+      "handler": {
+        "type": "builtin",
+        "builtin": "lists.send",
+        "args": {
+          "list": "shopping"
+        }
+      }
+    },
+    {
+      "id": "send_notes",
+      "title": "Notizen ans Handy",
+      "icon": "phone_android",
+      "risk": "medium",
+      "utterances": [
+        "(schick|schicke|sende) [mir] [die|meine] notizen (ans|aufs|an das|auf das|auf mein|an mein) (handy|telefon|smartphone|dashboard|tablet)"
+      ],
+      "handler": {
+        "type": "builtin",
+        "builtin": "lists.send",
+        "args": {
+          "list": "notes"
+        }
+      }
+    }
+  ],
+  "changelog": [
+    "1.0.0: Erste Version – Einkaufsliste, Notizen, Dashboard-Karte, Quick-Drop"
+  ]
+}

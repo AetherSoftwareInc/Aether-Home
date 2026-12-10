@@ -38,6 +38,7 @@ import kotlin.coroutines.resume
 
 enum class WakeState(val label: String) {
     DISABLED("Aus"),
+    PRIVACY("Privatsphäre – Mikrofon aus"),
     NO_PERMISSION("Mikrofon-Berechtigung fehlt"),
     UNAVAILABLE("Keine Spracherkennung auf dem Gerät"),
     PAUSED_BY_POWER_MODE("Pausiert (Akku sparen) – Mikrofon antippen"),
@@ -50,6 +51,7 @@ sealed interface CaptureResult {
     data class Heard(val alternatives: List<String>) : CaptureResult
     data object NoPermission : CaptureResult
     data object Unavailable : CaptureResult
+    data object Privacy : CaptureResult
     data class Error(val code: Int) : CaptureResult
 }
 
@@ -57,6 +59,7 @@ fun CaptureResult.describe(): String = when (this) {
     is CaptureResult.Heard -> "Gehört: „${alternatives.firstOrNull().orEmpty()}“"
     CaptureResult.NoPermission -> "Mikrofon-Berechtigung fehlt – bitte in den Einstellungen freigeben."
     CaptureResult.Unavailable -> "Auf diesem Gerät ist keine Spracherkennung verfügbar."
+    CaptureResult.Privacy -> "Privatsphäre-Modus ist an – das Mikrofon bleibt aus. Zum Beenden den roten Knopf antippen."
     is CaptureResult.Error -> when (code) {
         SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Nichts verstanden – bitte noch einmal."
         SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Spracherkennung benötigt gerade eine Internetverbindung."
@@ -90,6 +93,9 @@ class WakeWordController(
     @Volatile var audioRouter: com.aether.home.voice.AudioRouter? = null
         set(value) { field = value; spotter.preferredInput = { value?.preferredInput() } }
     private val runLock = Mutex()
+
+    /** Privatsphäre-Modus (hart): keine Aufnahme, kein Wake-Word – vom AppContainer gesetzt. */
+    @Volatile var privacy = false
 
     /** Wird aufgerufen, wenn das Wake-Word erkannt wurde, während Aether nicht sichtbar ist. */
     @Volatile var isAppVisible: () -> Boolean = { true }
@@ -127,7 +133,7 @@ class WakeWordController(
         refreshPermission()
         try {
             combine(
-                settings.settings.map { it.wakeWordEnabled }.distinctUntilChanged(),
+                settings.settings.map { it.wakeWordEnabled && !it.privacyMode }.distinctUntilChanged(),
                 micGranted,
                 power.profile.map { it.wakeWordAlwaysOn }.distinctUntilChanged(),
                 paused,
@@ -136,7 +142,7 @@ class WakeWordController(
                 .collectLatest { c ->
                     when {
                         c.paused -> _state.value = WakeState.CAPTURING
-                        !c.enabled -> _state.value = WakeState.DISABLED
+                        !c.enabled -> _state.value = if (privacy) WakeState.PRIVACY else WakeState.DISABLED
                         !c.mic -> _state.value = WakeState.NO_PERMISSION
                         !source.isAvailable -> _state.value = WakeState.UNAVAILABLE
                         !c.allowedByPower -> _state.value = WakeState.PAUSED_BY_POWER_MODE
@@ -163,6 +169,7 @@ class WakeWordController(
      * Pausiert dafür die Wake-Word-Schleife.
      */
     suspend fun captureUtterance(): CaptureResult {
+        if (privacy) return CaptureResult.Privacy
         if (!hasMicPermission()) return CaptureResult.NoPermission
         if (!withContext(Dispatchers.Main) { source.isAvailable }) return CaptureResult.Unavailable
         paused.value = true

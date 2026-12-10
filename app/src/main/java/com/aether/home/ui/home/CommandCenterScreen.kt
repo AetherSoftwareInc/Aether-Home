@@ -39,6 +39,13 @@ import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import kotlinx.coroutines.flow.map
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.MicOff
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -130,6 +137,23 @@ private fun StatusStrip(onOpenSettings: () -> Unit, onOpenLegal: () -> Unit, onO
     val presence by c.presence.ui.collectAsStateWithLifecycle()
     val update by c.updater.state.collectAsStateWithLifecycle()
     var menuOpen by remember { mutableStateOf(false) }
+    var dropOpen by remember { mutableStateOf(false) }
+    val privacy by remember { c.settings.settings.map { it.privacyMode } }.collectAsStateWithLifecycle(initialValue = false)
+    val vm: AssistantViewModel = viewModel(factory = AssistantViewModel.factory(c))
+
+    if (dropOpen) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { dropOpen = false },
+            title = { Text("Intercom & Quick-Drop") },
+            text = {
+                Column(
+                    Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.m),
+                ) { com.aether.home.ui.settings.LinkSectionPublic() }
+            },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = { dropOpen = false }) { Text("Schließen") } },
+        )
+    }
 
     Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
         Box {
@@ -147,6 +171,8 @@ private fun StatusStrip(onOpenSettings: () -> Unit, onOpenLegal: () -> Unit, onO
                 MenuItem("Einstellungen", Icons.Rounded.Settings) { menuOpen = false; onOpenSettings() }
                 MenuItem("Konnektoren-Store", Icons.Rounded.Extension) { menuOpen = false; onOpenStore() }
                 MenuItem("Betriebsmodus: stationär / mobil", Icons.Rounded.Devices) { menuOpen = false; c.deviceMode.chooserRequested.value = true }
+                MenuItem("Intercom & Quick-Drop", Icons.Rounded.Share) { menuOpen = false; dropOpen = true }
+                MenuItem(if (privacy) "Privatsphäre beenden" else "Privatsphäre an (Mikro & Kamera aus)", Icons.Rounded.MicOff) { menuOpen = false; vm.setPrivacy(!privacy) }
                 HorizontalDivider(color = AetherColors.Outline)
                 MenuItem("Bildschirmschoner starten", Icons.Rounded.Wallpaper) { menuOpen = false; c.idle.showScreensaverNow() }
                 MenuItem("Ruhemodus", Icons.Rounded.Bedtime) { menuOpen = false; c.presence.sleepNow() }
@@ -179,6 +205,22 @@ private fun StatusStrip(onOpenSettings: () -> Unit, onOpenLegal: () -> Unit, onO
             )
             StatusPill(if (online) "Online" else "Offline", if (online) Icons.Rounded.Wifi else Icons.Rounded.CloudOff, if (online) AetherColors.Ok else AetherColors.Warn)
             status.batteryPercent?.let { StatusPill("$it %", if (status.charging) Icons.Rounded.BatteryChargingFull else Icons.Rounded.Battery5Bar) }
+        }
+        Spacer(Modifier.width(Spacing.m))
+        // Prominenter Privatsphäre-Knopf: rot = Mikrofon & Kamera sind aus.
+        IconButton(
+            onClick = { vm.setPrivacy(!privacy) },
+            modifier = Modifier
+                .size(48.dp)
+                .background(if (privacy) AetherColors.Danger else Color.White.copy(alpha = 0.10f), CircleShape)
+                .border(1.5.dp, if (privacy) AetherColors.Danger else Color.White.copy(alpha = 0.5f), CircleShape),
+        ) {
+            Icon(
+                if (privacy) Icons.Rounded.MicOff else Icons.Rounded.Mic,
+                contentDescription = if (privacy) "Privatsphäre beenden" else "Privatsphäre einschalten",
+                tint = if (privacy) AetherColors.Background else Color.White,
+                modifier = Modifier.size(26.dp),
+            )
         }
         Spacer(Modifier.width(Spacing.l))
         Clock()

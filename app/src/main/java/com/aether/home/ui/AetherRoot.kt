@@ -10,6 +10,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -66,6 +68,7 @@ fun AetherRoot(container: AppContainer) {
         androidx.lifecycle.viewmodel.compose.viewModel(factory = com.aether.home.assistant.AssistantViewModel.factory(container))
     val assistantStatus by vm.status.collectAsStateWithLifecycle()
     val chooserRequested by container.deviceMode.chooserRequested.collectAsStateWithLifecycle()
+    val answerCard by container.proactive.card.collectAsStateWithLifecycle()
 
     // Respektiert "Animationen entfernen" aus den Android-Bedienungshilfen.
     val context = LocalContext.current
@@ -181,6 +184,21 @@ fun AetherRoot(container: AppContainer) {
                             SleepOverlay(onWake = { container.presence.wake(); container.idle.onUserActivity() })
                         }
 
+                        // Antwort-Karte (Wetter, Timer, Liste, ÖPNV …) – groß, oben rechts, blendet sich selbst aus.
+                        AnimatedVisibility(
+                            visible = answerCard != null && !presence.sleeping && !needsConsent,
+                            enter = fadeIn(profile.motion(250)),
+                            exit = fadeOut(profile.motion(250)),
+                            modifier = Modifier.align(androidx.compose.ui.Alignment.TopEnd).padding(top = 72.dp, end = 24.dp),
+                        ) {
+                            answerCard?.let { card ->
+                                com.aether.home.ui.home.AnswerCardView(card, onDismiss = { container.proactive.dismissCard() }, onAction = { vm.onCardAction(it) })
+                            }
+                        }
+
+                        // Privatsphäre-Modus: deutlich rot markiert, auf jedem Bildschirm.
+                        if (s.privacyMode && !needsConsent) com.aether.home.ui.home.PrivacyIndicator(onDisable = { vm.setPrivacy(false) })
+
                         // Status-Lichtbalken (Zuhören · Denken · Sprechen) – auf jedem Bildschirm sichtbar.
                         com.aether.home.ui.home.AssistantLightBar(assistantStatus, Modifier.align(androidx.compose.ui.Alignment.BottomCenter))
 
@@ -203,6 +221,11 @@ fun AetherRoot(container: AppContainer) {
                                 },
                                 onDismiss = if (s.deviceMode != null) ({ container.deviceMode.chooserRequested.value = false }) else null,
                             )
+                        }
+
+                        // Einmaliger Assistent für Systemfreigaben (Device Admin, Overlay, Akku …) nach der Moduswahl.
+                        if (!needsConsent && s.deviceMode != null && !chooserRequested && !s.systemWizardDone) {
+                            com.aether.home.ui.settings.SystemWizardDialog(onDone = { container.appScope.launch { container.settings.setSystemWizardDone(true) } })
                         }
 
                         // Timer/Wecker/Erinnerung klingelt: über allem (auch über Schoner und Ruhemodus).

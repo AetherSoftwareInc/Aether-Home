@@ -105,6 +105,37 @@ data class AppSettings(
     val hardwareConfigured: Boolean = false,
     /** Barge-In: „Aether“ während Aether spricht unterbricht sofort. */
     val bargeInByVoice: Boolean = true,
+    // ── seit 0.7.0: Datenschutz, Routinen, Multi-Device ──
+    /** Privatsphäre-Modus: Mikrofon-Zuhören und Kamera-Anwesenheit hart aus (Software). */
+    val privacyMode: Boolean = false,
+    /** Morgen-Briefing bei erster Anwesenheit im Zeitfenster (nur stationär). */
+    val briefingEnabled: Boolean = true,
+    /** Zeitfenster, z. B. „6-10“. */
+    val briefingWindow: String = "6-10",
+    /** ISO-Datum des letzten automatischen Briefings. */
+    val briefingLastDate: String = "",
+    /** Wie Aether dich anspricht (optional). */
+    val userName: String = "",
+    /** Antwort-Karten auf dem Dashboard. */
+    val answerCards: Boolean = true,
+    /** Akku-Schutz im Dauerbetrieb. */
+    val batteryGuard: Boolean = false,
+    val batteryUpper: Int = 80,
+    val batteryLower: Int = 30,
+    /** Smarte Steckdose per Befehl schalten (statt nur warnen). */
+    val batteryUsePlug: Boolean = false,
+    /** Befehl bei Obergrenze, z. B. „Steckdose Ladegerät aus“. */
+    val batteryPlugOff: String = "",
+    /** Befehl bei Untergrenze, z. B. „Steckdose Ladegerät an“. */
+    val batteryPlugOn: String = "",
+    /** Lokale Kopplung (Intercom & Quick-Drop) im Heimnetz. */
+    val linkEnabled: Boolean = false,
+    /** Gemeinsamer Kopplungscode beider Geräte. */
+    val linkCode: String = "",
+    /** Gerätename im Heimnetz (leer = Modellname). */
+    val linkName: String = "",
+    /** Geführter System-Assistent (Device Admin, Freigaben) wurde gezeigt. */
+    val systemWizardDone: Boolean = false,
 )
 
 /** Alle Einstellungen lokal in DataStore – keine Cloud-Synchronisierung, kein Tracking. */
@@ -148,6 +179,22 @@ class SettingsRepository(private val context: Context) {
         val MIC_SOURCE = stringPreferencesKey("mic_source")
         val HW_CONFIGURED = booleanPreferencesKey("hardware_configured")
         val BARGE_IN = booleanPreferencesKey("barge_in_voice")
+        val PRIVACY = booleanPreferencesKey("privacy_mode")
+        val BRIEFING = booleanPreferencesKey("briefing_enabled")
+        val BRIEFING_WINDOW = stringPreferencesKey("briefing_window")
+        val BRIEFING_LAST = stringPreferencesKey("briefing_last_date")
+        val USER_NAME = stringPreferencesKey("user_name")
+        val CARDS = booleanPreferencesKey("answer_cards")
+        val BAT_GUARD = booleanPreferencesKey("battery_guard")
+        val BAT_UPPER = intPreferencesKey("battery_upper")
+        val BAT_LOWER = intPreferencesKey("battery_lower")
+        val BAT_PLUG = booleanPreferencesKey("battery_use_plug")
+        val BAT_PLUG_OFF = stringPreferencesKey("battery_plug_off")
+        val BAT_PLUG_ON = stringPreferencesKey("battery_plug_on")
+        val LINK = booleanPreferencesKey("link_enabled")
+        val LINK_CODE = stringPreferencesKey("link_code")
+        val LINK_NAME = stringPreferencesKey("link_name")
+        val SYS_WIZARD = booleanPreferencesKey("system_wizard_done")
     }
 
     private inline fun <reified E : Enum<E>> Preferences.enum(key: Preferences.Key<String>, default: E): E =
@@ -194,6 +241,22 @@ class SettingsRepository(private val context: Context) {
                 micSource = p.enum(Keys.MIC_SOURCE, d.micSource),
                 hardwareConfigured = p[Keys.HW_CONFIGURED] ?: d.hardwareConfigured,
                 bargeInByVoice = p[Keys.BARGE_IN] ?: d.bargeInByVoice,
+                privacyMode = p[Keys.PRIVACY] ?: d.privacyMode,
+                briefingEnabled = p[Keys.BRIEFING] ?: d.briefingEnabled,
+                briefingWindow = p[Keys.BRIEFING_WINDOW] ?: d.briefingWindow,
+                briefingLastDate = p[Keys.BRIEFING_LAST] ?: d.briefingLastDate,
+                userName = p[Keys.USER_NAME] ?: d.userName,
+                answerCards = p[Keys.CARDS] ?: d.answerCards,
+                batteryGuard = p[Keys.BAT_GUARD] ?: d.batteryGuard,
+                batteryUpper = (p[Keys.BAT_UPPER] ?: d.batteryUpper).coerceIn(50, 100),
+                batteryLower = (p[Keys.BAT_LOWER] ?: d.batteryLower).coerceIn(5, 95),
+                batteryUsePlug = p[Keys.BAT_PLUG] ?: d.batteryUsePlug,
+                batteryPlugOff = p[Keys.BAT_PLUG_OFF] ?: d.batteryPlugOff,
+                batteryPlugOn = p[Keys.BAT_PLUG_ON] ?: d.batteryPlugOn,
+                linkEnabled = p[Keys.LINK] ?: d.linkEnabled,
+                linkCode = p[Keys.LINK_CODE] ?: d.linkCode,
+                linkName = p[Keys.LINK_NAME] ?: d.linkName,
+                systemWizardDone = p[Keys.SYS_WIZARD] ?: d.systemWizardDone,
             )
         }
         .distinctUntilChanged()
@@ -233,6 +296,26 @@ class SettingsRepository(private val context: Context) {
     suspend fun setMicSource(src: MicSource) = edit { it[Keys.MIC_SOURCE] = src.name }
     suspend fun setHardwareConfigured(on: Boolean) = edit { it[Keys.HW_CONFIGURED] = on }
     suspend fun setBargeInByVoice(on: Boolean) = edit { it[Keys.BARGE_IN] = on }
+    suspend fun setPrivacyMode(on: Boolean) = edit { it[Keys.PRIVACY] = on }
+    suspend fun setBriefingEnabled(on: Boolean) = edit { it[Keys.BRIEFING] = on }
+    suspend fun setBriefingWindow(w: String) = edit { it[Keys.BRIEFING_WINDOW] = w.take(20) }
+    suspend fun setBriefingLastDate(d: String) = edit { it[Keys.BRIEFING_LAST] = d }
+    suspend fun setUserName(n: String) = edit { it[Keys.USER_NAME] = n.trim().take(40) }
+    suspend fun setAnswerCards(on: Boolean) = edit { it[Keys.CARDS] = on }
+    suspend fun setBatteryGuard(on: Boolean) = edit { it[Keys.BAT_GUARD] = on }
+    suspend fun setBatteryLimits(upper: Int, lower: Int) = edit {
+        it[Keys.BAT_UPPER] = upper.coerceIn(50, 100)
+        it[Keys.BAT_LOWER] = lower.coerceIn(5, upper - 5)
+    }
+    suspend fun setBatteryUsePlug(on: Boolean) = edit { it[Keys.BAT_PLUG] = on }
+    suspend fun setBatteryPlugCommands(off: String, on: String) = edit {
+        it[Keys.BAT_PLUG_OFF] = off.trim().take(120)
+        it[Keys.BAT_PLUG_ON] = on.trim().take(120)
+    }
+    suspend fun setLinkEnabled(on: Boolean) = edit { it[Keys.LINK] = on }
+    suspend fun setLinkCode(code: String) = edit { it[Keys.LINK_CODE] = code.trim().take(32) }
+    suspend fun setLinkName(name: String) = edit { it[Keys.LINK_NAME] = name.trim().take(40) }
+    suspend fun setSystemWizardDone(on: Boolean) = edit { it[Keys.SYS_WIZARD] = on }
 
     suspend fun setLocation(latitude: Double, longitude: Double, name: String) = edit {
         it[Keys.LAT] = latitude

@@ -1,6 +1,17 @@
 package com.aether.home.ui.components
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.PhoneAndroid
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.AddTask
+import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.DirectionsBus
+import androidx.compose.material.icons.rounded.Lan
+import androidx.compose.material.icons.rounded.MonitorHeart
+import androidx.compose.material.icons.rounded.EditNote
+import androidx.compose.material.icons.rounded.Checklist
+import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.PhotoCamera
@@ -106,6 +117,17 @@ object AetherIcons {
         "photo_camera" to Icons.Rounded.PhotoCamera,
         "visibility" to Icons.Rounded.Visibility,
         "text_fields" to Icons.Rounded.TextFields,
+        "attach_file" to Icons.Rounded.AttachFile,
+        "checklist" to Icons.Rounded.Checklist,
+        "sticky_note" to Icons.Rounded.EditNote,
+        "monitor_heart" to Icons.Rounded.MonitorHeart,
+        "lan" to Icons.Rounded.Lan,
+        "directions_bus" to Icons.Rounded.DirectionsBus,
+        "schedule" to Icons.Rounded.Schedule,
+        "memory" to Icons.Rounded.Memory,
+        "add_task" to Icons.Rounded.AddTask,
+        "delete" to Icons.Rounded.Delete,
+        "phone_android" to Icons.Rounded.PhoneAndroid,
     )
 
     fun named(name: String?): ImageVector = byName[name ?: ""] ?: Icons.Rounded.Extension

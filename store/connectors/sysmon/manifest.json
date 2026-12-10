@@ -1,0 +1,96 @@
+{
+  "schemaVersion": 1,
+  "id": "aether.sysmon",
+  "name": "System- & Netzwerk-Monitor",
+  "version": "1.0.0",
+  "versionCode": 1,
+  "category": "system",
+  "icon": "monitor_heart",
+  "author": "Aether Home",
+  "description": "RAM-Auslastung, Akku-Zustand und Gerätetemperatur – und ob NAS, PC oder Server im Heimnetz online sind (Port-Check, rein lokal).",
+  "tags": [
+    "system",
+    "monitor",
+    "ram",
+    "speicher",
+    "akku",
+    "temperatur",
+    "netzwerk",
+    "nas",
+    "server",
+    "pc",
+    "ping",
+    "online",
+    "heimnetz"
+  ],
+  "network": {
+    "allowLocalNetwork": true
+  },
+  "settings": [
+    {
+      "key": "hosts",
+      "label": "Geräte im Heimnetz",
+      "type": "text",
+      "default": "",
+      "description": "Name=Adresse[:Port], mit Komma getrennt. Beispiel: NAS=192.168.1.10:5000, PC=192.168.1.20:3389, Server=server.local:22"
+    }
+  ],
+  "actions": [
+    {
+      "id": "status",
+      "title": "Gerätestatus",
+      "icon": "memory",
+      "risk": "low",
+      "utterances": [
+        "(systemstatus|gerätestatus|geraetestatus|system status)",
+        "wie (voll|belegt) ist [der] (arbeitsspeicher|ram|speicher)",
+        "wie warm ist (das gerät|das geraet|das handy|das tablet)",
+        "wie geht es dem (gerät|geraet|handy|tablet)"
+      ],
+      "handler": {
+        "type": "builtin",
+        "builtin": "monitor.status"
+      }
+    },
+    {
+      "id": "hosts",
+      "title": "Heimnetz prüfen",
+      "icon": "lan",
+      "risk": "low",
+      "utterances": [
+        "(netzwerkstatus|netzwerk status|heimnetz status|heimnetzstatus)",
+        "sind alle (geräte|geraete|rechner|server) (online|erreichbar|an)",
+        "(prüfe|pruefe|check) [das] (heimnetz|netzwerk)"
+      ],
+      "handler": {
+        "type": "builtin",
+        "builtin": "monitor.hosts"
+      }
+    },
+    {
+      "id": "host",
+      "title": "Ist Gerät online?",
+      "icon": "lan",
+      "risk": "low",
+      "utterances": [
+        "ist [mein|meine|der|die|das] {query} (online|erreichbar)",
+        "(läuft|laeuft) [mein|meine|der|die|das] {query} [noch]"
+      ],
+      "params": [
+        {
+          "name": "query",
+          "label": "Gerät",
+          "type": "text",
+          "required": true
+        }
+      ],
+      "handler": {
+        "type": "builtin",
+        "builtin": "monitor.host"
+      }
+    }
+  ],
+  "changelog": [
+    "1.0.0: Erste Version – Systemstatus, Port-Check, Dashboard-Karte"
+  ]
+}
