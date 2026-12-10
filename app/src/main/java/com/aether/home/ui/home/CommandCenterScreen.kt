@@ -130,6 +130,33 @@ fun CommandCenterScreen(onOpenSettings: () -> Unit, onOpenLegal: () -> Unit, onO
         return
     }
 
+    // Handy quer (wenig Höhe): aufgeräumt – Chat links, Kacheln rechts untereinander zum Scrollen in voller Größe,
+    // statt alles auf eine Bildschirmhöhe zu quetschen. Statuspillen weg, Schnellbuttons als Wischleiste.
+    if (config.screenHeightDp < 480) {
+        Column(Modifier.fillMaxSize().padding(horizontal = Spacing.l, vertical = Spacing.s)) {
+            StatusStrip(onOpenSettings = onOpenSettings, onOpenLegal = onOpenLegal, onOpenStore = { onOpenStore(null) }, compact = true)
+            if (!online) OfflineBanner()
+            Row(
+                Modifier.weight(1f).fillMaxWidth().padding(top = Spacing.s),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.m),
+            ) {
+                AssistantPanel(vm, Modifier.weight(1.25f).fillMaxHeight(), onOpenConnector = onOpenStore)
+                Column(
+                    Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.m),
+                ) {
+                    WeatherTile(Modifier.fillMaxWidth().height(170.dp))
+                    HouseholdTile(Modifier.fillMaxWidth().height(140.dp), onOpen = onOpenHousehold)
+                    NowPlayingTile(Modifier.fillMaxWidth().height(130.dp), onOpenRadio = onOpenRadio)
+                    NewsTile(Modifier.fillMaxWidth().height(150.dp))
+                    StoreTile(Modifier.fillMaxWidth().height(96.dp)) { onOpenStore(null) }
+                }
+            }
+            if (tilesOn) QuickTilesRow(c, vm, Modifier.padding(top = Spacing.s), scrollable = true)
+        }
+        return
+    }
+
     Column(Modifier.fillMaxSize().padding(horizontal = Spacing.xl, vertical = Spacing.m)) {
         StatusStrip(onOpenSettings = onOpenSettings, onOpenLegal = onOpenLegal, onOpenStore = { onOpenStore(null) })
         if (!online) OfflineBanner()
