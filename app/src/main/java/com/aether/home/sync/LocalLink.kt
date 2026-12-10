@@ -55,7 +55,11 @@ import java.security.MessageDigest
 import java.util.UUID
 
 /** Ein anderes Aether-Gerät im Heimnetz. */
-data class LinkPeer(val name: String, val host: String, val port: Int, val mode: String = "", val settingsAllowed: Boolean = false)
+/** [paired] = false: im WLAN gefunden, aber noch nicht verbunden (dann reicht ein Tipp auf „Verbinden“). */
+data class LinkPeer(val name: String, val host: String, val port: Int, val mode: String = "", val settingsAllowed: Boolean = false, val paired: Boolean = true)
+
+/** Ein Gerät möchte sich verbinden – am Dashboard bestätigen. */
+data class PairPrompt(val name: String, val pin: String)
 
 data class LinkUi(
     val enabled: Boolean = false,
@@ -72,6 +76,7 @@ sealed interface LinkEvent {
     data class Announce(val from: String, val text: String) : LinkEvent
     data class Audio(val from: String, val file: File) : LinkEvent
     data class Dropped(val item: DropItem) : LinkEvent
+    data class PairAsked(val name: String) : LinkEvent
 }
 
 /**
@@ -112,6 +117,88 @@ class LocalLink(
     private val known = context.getSharedPreferences("aether_link_peers", Context.MODE_PRIVATE)
     private var keepAlive: Job? = null
 
+    private val _pairPrompt = MutableStateFlow<PairPrompt?>(null)
+    /** Offene Kopplungs-Anfrage (Dialog „… möchte sich verbinden“). */
+    val pairPrompt: StateFlow<PairPrompt?> = _pairPrompt.asStateFlow()
+    private var pairDecision: kotlinx.coroutines.CompletableDeferred<Boolean>? = null
+
+    /** Antwort aufs Dialogfeld am Dashboard. */
+    fun answerPair(allow: Boolean) { pairDecision?.complete(allow) }
+
+    private suspend fun handlePair(out: OutputStream, req: Request) {
+        val ask = runCatching { LinkProtocol.json.decodeFromString(com.aether.home.core.sync.PairRequest.serializer(), String(req.body ?: ByteArray(0))) }.getOrNull()
+            ?: return respond(out, 400, "{\"error\":\"ungültig\"}")
+        if (pairDecision?.isActive == true) return respond(out, 409, "{\"error\":\"Es läuft schon eine Anfrage\"}")
+        val decision = kotlinx.coroutines.CompletableDeferred<Boolean>()
+        pairDecision = decision
+        _pairPrompt.value = PairPrompt(ask.name.take(40).ifBlank { "Ein Gerät" }, ask.pin.filter { it.isDigit() }.take(4))
+        _events.tryEmit(LinkEvent.PairAsked(ask.name.take(40)))
+        val allowed = kotlinx.coroutines.withTimeoutOrNull(45_000) { decision.await() } == true
+        _pairPrompt.value = null
+        pairDecision = null
+        if (!allowed) return respond(out, 403, "{\"error\":\"abgelehnt\"}")
+        var current = settings.current().linkCode
+        if (!LinkProtocol.isValidCode(current)) { current = newCode(); settings.setLinkCode(current) }
+        settings.setLinkEnabled(true)
+        if (settings.current().deviceMode == DeviceMode.STATIONARY) settings.setLinkManage(true)
+        respond(out, 200, LinkProtocol.json.encodeToString(com.aether.home.core.sync.PairResponse.serializer(), com.aether.home.core.sync.PairResponse(current, deviceName, deviceMode)))
+    }
+
+    private fun newCode(): String {
+        val alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+        val rnd = java.security.SecureRandom()
+        return (1..10).map { alphabet[rnd.nextInt(alphabet.length)] }.joinToString("")
+    }
+
+    /**
+     * Tap & Connect: fragt das Gerät, ob wir uns verbinden dürfen. Dort erscheint ein Dialog mit [pin];
+     * nach „Erlauben“ übernehmen wir dessen Kopplungscode. Ergebnis: Meldung für die Oberfläche.
+     */
+    suspend fun connect(peer: LinkPeer, pin: String): String {
+        val body = LinkProtocol.json.encodeToString(com.aether.home.core.sync.PairRequest.serializer(), com.aether.home.core.sync.PairRequest(deviceName, pin)).toByteArray()
+        val r = postPlain(peer, LinkProtocol.PATH_PAIR, body, readTimeoutMs = 50_000) ?: return "${peer.name} ist nicht erreichbar."
+        return when (r.first) {
+            200 -> {
+                val ok = runCatching { LinkProtocol.json.decodeFromString(com.aether.home.core.sync.PairResponse.serializer(), r.second) }.getOrNull()
+                    ?: return "Unerwartete Antwort."
+                settings.setLinkCode(ok.code)
+                settings.setLinkEnabled(true)
+                // kurz warten, bis der neue Code aktiv ist, dann Liste auffrischen
+                kotlinx.coroutines.delay(600)
+                discover()
+                "Verbunden mit ${ok.name}."
+            }
+            403 -> "${peer.name} hat abgelehnt oder nicht rechtzeitig bestätigt."
+            409 -> "Auf ${peer.name} wartet schon eine Anfrage."
+            else -> "Verbinden hat nicht geklappt (${r.first})."
+        }
+    }
+
+    private suspend fun hello(p: LinkPeer): LinkPeer? {
+        val r = postPlain(p, LinkProtocol.PATH_HELLO, ByteArray(0), 4_000) ?: return null
+        if (r.first != 200) return null
+        val info = runCatching { LinkProtocol.json.decodeFromString(LinkPing.serializer(), r.second) }.getOrNull() ?: return null
+        return p.copy(name = info.name, mode = info.mode, paired = false)
+    }
+
+    private suspend fun postPlain(p: LinkPeer, path: String, body: ByteArray, readTimeoutMs: Int): Pair<Int, String>? = withContext(Dispatchers.IO) {
+        val (u, _) = url(p, path, emptyMap())
+        runCatching {
+            val c = (URL(u).openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"; connectTimeout = 4_000; readTimeout = readTimeoutMs; doOutput = true; useCaches = false
+                instanceFollowRedirects = false
+                setRequestProperty("Content-Type", "application/json")
+                setRequestProperty(LinkProtocol.HEADER_FROM, URLEncoder.encode(deviceName, "UTF-8"))
+                setFixedLengthStreamingMode(body.size)
+            }
+            try {
+                c.outputStream.use { it.write(body) }
+                val code = c.responseCode
+                code to ((if (code < 400) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText().take(4096) }.orEmpty())
+            } finally { c.disconnect() }
+        }.getOrNull()
+    }
+
     /** Führt Fernbedienungs-Befehle auf dem Dashboard aus (vom AppContainer gesetzt). */
     @Volatile var remoteHandler: (suspend (com.aether.home.core.sync.RemoteRequest, String) -> com.aether.home.core.sync.RemoteState)? = null
 
@@ -136,8 +223,9 @@ class LocalLink(
                     val renamed = name != deviceName
                     deviceName = name
                     _ui.update { it.copy(enabled = on, name = name) }
-                    if (on && (server == null || renamed)) { stopServer(); startServer() }
-                    if (!on) stopServer()
+                    // Der Empfänger läuft immer, damit andere Geräte uns zum Verbinden finden (Tap & Connect).
+                    // Ohne Kopplung beantwortet er nur „Wer bist du?“ und Kopplungs-Anfragen, die hier bestätigt werden müssen.
+                    if (server == null || renamed) { stopServer(); startServer() }
                     keepAlive?.cancel()
                     keepAlive = if (on) scope.launch { keepPeersFresh() } else null
                 }
@@ -193,6 +281,11 @@ class LocalLink(
         }
         val req = parsed ?: return respond(out, 400, "{\"error\":\"ungültig\"}")
         try {
+            when (req.path) {
+                LinkProtocol.PATH_HELLO -> return respond(out, 200, LinkProtocol.json.encodeToString(LinkPing.serializer(), LinkPing(deviceName, deviceMode)))
+                LinkProtocol.PATH_PAIR -> return handlePair(out, req)
+            }
+            if (!_ui.value.enabled) return respond(out, 401, "{\"error\":\"nicht gekoppelt\"}")
             val pairingCode = code
             val ok = LinkProtocol.verify(pairingCode, req.headers[LinkProtocol.HEADER_TIME.lowercase()], req.headers[LinkProtocol.HEADER_SIG.lowercase()], req.path + rawQuery(req.query), req.bodySha, System.currentTimeMillis())
             if (!ok) return respond(out, 401, "{\"error\":\"Kopplungscode passt nicht\"}")
@@ -421,9 +514,13 @@ class LocalLink(
         // Zuletzt bekannte Geräte direkt anfragen – mDNS ist im WLAN oft unzuverlässig.
         remembered().forEach { p -> found.putIfAbsent("${p.host}:${p.port}", p) }
         // Erreichbarkeit + Name/Modus bestätigen (Ping mit Signatur = gleicher Kopplungscode).
-        val peers = pingAll(found.values.toList())
+        val all = found.values.toList()
+        val paired = if (_ui.value.enabled) pingAll(all) else emptyList()
+        val rest = all.filter { f -> paired.none { it.host == f.host } }
+        val unpaired = kotlinx.coroutines.coroutineScope { rest.map { async { hello(it) } }.mapNotNull { it.await() } }
+        val peers = paired + unpaired
         _ui.update { it.copy(peers = peers, searching = false) }
-        remember(peers)
+        remember(paired)
         return peers
     }
 
@@ -445,14 +542,15 @@ class LocalLink(
      * nur wenn keins antwortet, neu im WLAN suchen.
      */
     suspend fun livePeers(): List<LinkPeer> {
-        val cached = (_ui.value.peers + remembered()).distinctBy { "${it.host}:${it.port}" }
+        if (!_ui.value.enabled) return discover().filter { it.paired }
+        val cached = (_ui.value.peers.filter { it.paired } + remembered()).distinctBy { "${it.host}:${it.port}" }
         val alive = if (cached.isEmpty()) emptyList() else pingAll(cached)
         if (alive.isNotEmpty()) {
             _ui.update { it.copy(peers = alive) }
             remember(alive)
             return alive
         }
-        return discover()
+        return discover().filter { it.paired }
     }
 
     /** Hält die Geräteliste frisch, solange die Kopplung an ist (Ping jede Minute, Suche alle 5 Min. wenn leer). */
@@ -461,7 +559,7 @@ class LocalLink(
         while (true) {
             kotlinx.coroutines.delay(60_000)
             round++
-            val cached = (_ui.value.peers + remembered()).distinctBy { "${it.host}:${it.port}" }
+            val cached = (_ui.value.peers.filter { it.paired } + remembered()).distinctBy { "${it.host}:${it.port}" }
             val alive = if (cached.isEmpty()) emptyList() else pingAll(cached)
             if (alive.isNotEmpty()) { _ui.update { it.copy(peers = alive) }; remember(alive) }
             else if (round % 5 == 0) discover()

@@ -33,6 +33,10 @@ object LinkProtocol {
     const val PATH_AUDIO = "/v1/audio"
     /** Fernbedienung vom Handy aus (Zustand lesen, Wecker, Liste, Musik, Befehle). */
     const val PATH_REMOTE = "/v1/remote"
+    /** Ohne Code: „Wer bist du?“ (nur Name und Art des Geräts). */
+    const val PATH_HELLO = "/v1/hello"
+    /** Ohne Code: Kopplungs-Anfrage – muss am Zielgerät per Tippen bestätigt werden, dann kommt der Code zurück. */
+    const val PATH_PAIR = "/v1/pair"
 
     val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; explicitNulls = false }
 
@@ -196,3 +200,9 @@ data class RemoteState(
     val ringing: Boolean = false,
     val message: String? = null,
 )
+
+@Serializable
+data class PairRequest(val name: String, val pin: String)
+
+@Serializable
+data class PairResponse(val code: String, val name: String, val mode: String = "")

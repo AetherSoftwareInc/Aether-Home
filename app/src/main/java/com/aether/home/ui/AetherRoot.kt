@@ -294,6 +294,22 @@ fun AetherRoot(container: AppContainer) {
 
                         // Timer/Wecker/Erinnerung klingelt: über allem (auch über Schoner und Ruhemodus).
                         if (!needsConsent) RingingOverlay()
+
+                        // Tap & Connect: ein anderes Gerät möchte sich verbinden.
+                        val pair by container.link.pairPrompt.collectAsStateWithLifecycle()
+                        pair?.let { p ->
+                            androidx.compose.material3.AlertDialog(
+                                onDismissRequest = { container.link.answerPair(false) },
+                                title = { androidx.compose.material3.Text("„${p.name}“ möchte sich verbinden") },
+                                text = {
+                                    androidx.compose.material3.Text(
+                                        "Steht auf dem anderen Gerät dieselbe Zahl?\n\n${p.pin}\n\nDann kann es Fotos und Dateien schicken und dieses Gerät fernsteuern (Musik, Wecker, Liste).",
+                                    )
+                                },
+                                confirmButton = { androidx.compose.material3.Button(onClick = { container.link.answerPair(true) }) { androidx.compose.material3.Text("Erlauben") } },
+                                dismissButton = { androidx.compose.material3.TextButton(onClick = { container.link.answerPair(false) }) { androidx.compose.material3.Text("Ablehnen") } },
+                            )
+                        }
                     }
                 }
             }

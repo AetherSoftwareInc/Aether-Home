@@ -187,6 +187,7 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
                         c.proactive.showCard(com.aether.home.core.cards.AnswerCard.of(com.aether.home.core.cards.CardKind.INFO, "Durchsage", e.from, listOf(e.text)))
                         c.voice.say("Durchsage von ${e.from}: ${e.text}")
                     }
+                    is com.aether.home.sync.LinkEvent.PairAsked -> c.voice.say("${e.name} möchte sich verbinden. Bitte auf dem Bildschirm bestätigen.")
                     is com.aether.home.sync.LinkEvent.Audio -> {
                         append(ChatMessage.Role.NOTICE, "Sprach-Durchsage von ${e.from}")
                         c.voice.stop()

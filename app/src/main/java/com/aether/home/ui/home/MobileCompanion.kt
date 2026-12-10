@@ -72,7 +72,10 @@ internal fun MobileDevicesScreen() {
     val scope = rememberCoroutineScope()
     var selected by remember { mutableStateOf<LinkPeer?>(null) }
     var remote by remember { mutableStateOf<LinkPeer?>(null) }
-    LaunchedEffect(link.running) { if (link.running && link.peers.isEmpty()) c.link.livePeers() }
+    var connecting by remember { mutableStateOf<String?>(null) }
+    var connectNote by remember { mutableStateOf<String?>(null) }
+    // Beim Öffnen immer suchen: auch nicht verbundene Geräte erscheinen (Tap & Connect).
+    LaunchedEffect(Unit) { c.link.discover() }
     remote?.let { peer ->
         RemoteDashboardScreen(peer, onBack = { remote = null }, onDeviceSettings = { selected = peer })
         selected?.let { p -> LinkedDeviceDialog(p, onClose = { selected = null }) }
@@ -88,11 +91,27 @@ internal fun MobileDevicesScreen() {
                 Text("Aether Home", style = MaterialTheme.typography.labelLarge, color = AetherColors.Accent)
                 Text("Meine Geräte", style = MaterialTheme.typography.headlineMedium)
             }
-            if (link.enabled) OutlinedButton(enabled = !link.searching, onClick = { scope.launch { c.link.discover() } }) {
+            OutlinedButton(enabled = !link.searching, onClick = { scope.launch { c.link.discover() } }) {
                 Text(if (link.searching) "Sucht …" else "Suchen")
             }
         }
-        link.peers.forEach { peer ->
+        connectNote?.let { Text(it, color = AetherColors.Accent, style = MaterialTheme.typography.bodyLarge) }
+        link.peers.filter { !it.paired }.forEach { peer ->
+            AetherCard(title = peer.name) {
+                Text(if (peer.mode == "STATIONARY") "Dashboard im WLAN – noch nicht verbunden" else "Aether-Gerät im WLAN – noch nicht verbunden",
+                    style = MaterialTheme.typography.bodyMedium, color = AetherColors.TextDim)
+                Button(enabled = connecting == null, onClick = {
+                    val pin = (1000 + java.security.SecureRandom().nextInt(9000)).toString()
+                    connecting = pin
+                    connectNote = "Tippe auf ${peer.name} auf „Erlauben“. Dort steht: $pin"
+                    scope.launch {
+                        connectNote = c.link.connect(peer, pin)
+                        connecting = null
+                    }
+                }) { Text(if (connecting != null) "Warte auf Bestätigung …" else "Verbinden") }
+            }
+        }
+        link.peers.filter { it.paired }.forEach { peer ->
             AetherCard(title = peer.name) {
                 val dashboard = peer.mode == "STATIONARY"
                 Text(if (dashboard) "Stationäres Dashboard" else "Aether-Gerät im WLAN",
@@ -109,12 +128,14 @@ internal fun MobileDevicesScreen() {
                 }
             }
         }
-        if (link.enabled && link.peers.isEmpty() && !link.searching) {
-            Text("Kein Gerät gefunden. Beide Geräte müssen im selben WLAN sein und denselben Kopplungscode nutzen.",
+        if (link.peers.isEmpty() && !link.searching) {
+            Text("Kein Gerät gefunden. Ist Aether auf dem anderen Gerät offen und im selben WLAN?",
                 style = MaterialTheme.typography.bodyMedium)
         }
         link.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        LinkPairingCard()
+        var expert by remember { mutableStateOf(false) }
+        TextButton(onClick = { expert = !expert }) { Text(if (expert) "Erweitert ausblenden" else "Erweitert (Kopplungscode von Hand)") }
+        if (expert) LinkPairingCard()
     }
     selected?.let { peer -> LinkedDeviceDialog(peer, onClose = { selected = null }) }
 }
