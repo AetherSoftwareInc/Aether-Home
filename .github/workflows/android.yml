@@ -77,16 +77,17 @@ jobs:
           KEYSTORE=$(mktemp "$RUNNER_TEMP/aether-release.XXXXXXXX")
           trap 'rm -f -- "$KEYSTORE"' EXIT
           printf '%s' "$AETHER_RELEASE_KEYSTORE" | base64 --decode > "$KEYSTORE"
-          APK_DIR=app/build/outputs/apk/debug
-          "$APKSIGNER" sign --ks "$KEYSTORE" --ks-type PKCS12 --ks-key-alias aether-home \
-            --ks-pass env:AETHER_RELEASE_PASSWORD --out "$APK_DIR/aether-public.apk" "$APK_DIR/app-debug.apk"
           EXPECTED=5731a8590834123b6ffdb932b87b4f087eaa670194f640195fb6b8548bb78e75
-          ACTUAL=$("$APKSIGNER" verify --print-certs "$APK_DIR/aether-public.apk" |
-            awk '/^Signer #1 certificate SHA-256 digest:/ { print $NF }')
+          ACTUAL=$(keytool -exportcert -storetype PKCS12 -keystore "$KEYSTORE" \
+            -storepass:env AETHER_RELEASE_PASSWORD -alias aether-home | sha256sum | cut -d' ' -f1)
           if [ "$ACTUAL" != "$EXPECTED" ]; then
             echo "::error::Falscher Signaturschluessel fuer die oeffentliche APK."
             exit 1
           fi
+          APK_DIR=app/build/outputs/apk/debug
+          "$APKSIGNER" sign --ks "$KEYSTORE" --ks-type PKCS12 --ks-key-alias aether-home \
+            --ks-pass env:AETHER_RELEASE_PASSWORD --out "$APK_DIR/aether-public.apk" "$APK_DIR/app-debug.apk"
+          "$APKSIGNER" verify "$APK_DIR/aether-public.apk"
 
       - name: APKs einsammeln
         run: |
