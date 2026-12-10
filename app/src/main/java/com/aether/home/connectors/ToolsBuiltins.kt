@@ -50,7 +50,7 @@ class ToolsBuiltins(
     private val connectivity: ConnectivityMonitor,
 ) {
     companion object {
-        val SUPPORTED = setOf("remote.wake", "remote.webhook", "remote.ssh", "spotify.playlist", "radio.stream", "translate.text")
+        val SUPPORTED = setOf("remote.wake", "remote.webhook", "remote.ssh", "spotify.playlist", "spotify.play", "media.play_search", "radio.stream", "translate.text")
         private const val TAG = "AetherTools"
     }
 
@@ -62,6 +62,8 @@ class ToolsBuiltins(
         "remote.webhook" -> webhook(call)
         "remote.ssh" -> ssh(call)
         "spotify.playlist" -> playlist(call)
+        "spotify.play" -> spotifyPlay(call.arg("query"), playlist = call.arg("kind") == "playlist")
+        "media.play_search" -> playSearch(call)
         "radio.stream" -> stream(call)
         "translate.text" -> translate(call)
         else -> null
@@ -191,6 +193,96 @@ class ToolsBuiltins(
         } catch (e: ActivityNotFoundException) {
             ActionResult.Failed("Spotify ist nicht installiert.")
         }
+    }
+
+    /**
+     * „Spiele …“ aus dem Musik-Konnektor: Ist Spotify die bevorzugte App (oder keine gewählt und Spotify installiert),
+     * läuft es über Spotify mit Ansage – sonst wie bisher per Such-Intent an die gewählte App.
+     */
+    private suspend fun playSearch(call: ActionCall): ActionResult {
+        val query = call.arg("query").trim()
+        val player = call.arg("setting.player").trim()
+        if (player == Spotify.PACKAGE || (player.isEmpty() && installed(Spotify.PACKAGE))) return spotifyPlay(query, playlist = false)
+        val intent = Intent(android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH)
+            .putExtra(android.app.SearchManager.QUERY, query)
+            .putExtra(android.provider.MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (player.isNotEmpty()) intent.setPackage(player)
+        return try {
+            context.startActivity(intent)
+            ActionResult.Done("Ich spiele $query.")
+        } catch (e: ActivityNotFoundException) {
+            ActionResult.Failed("Keine Musik-App gefunden, die das abspielen kann.")
+        }
+    }
+
+    private fun installed(pkg: String) = runCatching { context.packageManager.getPackageInfo(pkg, 0) }.isSuccess
+
+    /** Laufende Spotify-Sitzung (braucht den Benachrichtigungszugriff von „Läuft gerade“), sonst null. */
+    private fun spotifySession(): android.media.session.MediaController? = runCatching {
+        val msm = context.getSystemService(android.media.session.MediaSessionManager::class.java)
+        msm.getActiveSessions(android.content.ComponentName(context, com.aether.home.media.MediaListenerService::class.java))
+            .firstOrNull { it.packageName == Spotify.PACKAGE }
+    }.getOrNull()
+
+    /** Was Spotify gerade spielt, zum Ansagen: Playlist-/Mix-Name, sonst „Titel“ von Künstler. */
+    private fun spotifyLabel(c: android.media.session.MediaController): String? {
+        c.queueTitle?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+        val m = c.metadata ?: return null
+        val title = m.getString(android.media.MediaMetadata.METADATA_KEY_TITLE)?.trim().orEmpty()
+        if (title.isEmpty()) return null
+        val artist = m.getString(android.media.MediaMetadata.METADATA_KEY_ARTIST)?.trim().orEmpty()
+        return if (artist.isEmpty()) "„$title“" else "„$title“ von $artist"
+    }
+
+    /**
+     * Spotify wie bei einem Sprachassistenten: „Spiele Queen“, „Spiele die Playlist Chill“ oder nur „Spotify“
+     * (= das zuletzt Gehörte fortsetzen und ansagen). Läuft Spotify schon, wird über die Mediensitzung gesteuert
+     * und Aether bleibt im Vordergrund; sonst startet Spotify per Such-Intent.
+     */
+    private suspend fun spotifyPlay(query: String, playlist: Boolean): ActionResult {
+        if (!installed(Spotify.PACKAGE)) return ActionResult.Failed("Spotify ist nicht installiert.")
+        val q = query.trim().trimEnd('.', '!', '?')
+        val extras = android.os.Bundle().apply {
+            if (q.isNotEmpty()) {
+                putString(android.app.SearchManager.QUERY, q)
+                if (playlist) {
+                    putString(android.provider.MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/playlist")
+                    putString("android.intent.extra.playlist", q)
+                } else {
+                    putString(android.provider.MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
+                }
+            }
+        }
+        val session = spotifySession()
+        if (session != null) {
+            if (q.isEmpty()) session.transportControls.play() else session.transportControls.playFromSearch(q, extras)
+        } else {
+            val intent = Intent(android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH)
+                .setPackage(Spotify.PACKAGE)
+                .putExtras(extras)
+                .putExtra(android.app.SearchManager.QUERY, q)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            try {
+                context.startActivity(intent)
+            } catch (e: ActivityNotFoundException) {
+                return ActionResult.Failed("Spotify ließ sich nicht starten.")
+            }
+        }
+        if (q.isNotEmpty()) {
+            return ActionResult.Done(if (playlist) "Okay, ich spiele die Playlist „$q“ auf Spotify." else "Okay, ich spiele $q auf Spotify.")
+        }
+        // Nur „Spotify“: kurz warten, bis Spotify spielt, und ansagen, was weiterläuft.
+        val label = withTimeoutOrNull(5_000) {
+            var found: String? = null
+            while (found == null) {
+                spotifySession()?.takeIf { it.playbackState?.state == android.media.session.PlaybackState.STATE_PLAYING }
+                    ?.let { found = spotifyLabel(it) }
+                if (found == null) kotlinx.coroutines.delay(400)
+            }
+            found
+        }
+        return ActionResult.Done(label?.let { "Okay, $it auf Spotify." } ?: "Okay, Spotify läuft.")
     }
 
     private suspend fun stream(call: ActionCall): ActionResult {

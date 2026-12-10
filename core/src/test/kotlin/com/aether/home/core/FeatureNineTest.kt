@@ -103,6 +103,11 @@ class FeatureNineTest {
         assertEquals("aether.remote/wake", hit("Schalte den PC an"))
         assertEquals("aether.spotify/playlist", hit("Spiel meine Playlist auf Spotify"))
         assertEquals("aether.spotify/stream", hit("Spiel mein eigenes Radio"))
+        assertEquals("aether.spotify/resume", hit("Spotify"))
+        assertEquals("aether.spotify/resume", hit("Spotify starten"))
+        assertEquals("aether.spotify/play_playlist", hit("Spiele die Playlist Chill Vibes"))
+        assertEquals("aether.spotify/play", hit("Spiele Queen auf Spotify"))
+        assertEquals("aether.music/play_search", hit("Spiele Bohemian Rhapsody"))
         assertEquals("aether.remote/ssh", hit("Führe Backup auf dem Server aus"))
         // bestehende Befehle bleiben, wo sie waren
         val lights = hit("Schalte das Licht an")

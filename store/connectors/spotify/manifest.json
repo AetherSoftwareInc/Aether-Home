@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "id": "aether.spotify",
   "name": "Spotify & Webradio",
-  "version": "1.0.0",
-  "versionCode": 1,
+  "version": "1.1.0",
+  "versionCode": 2,
   "category": "media",
   "icon": "queue_music",
   "author": "Aether Home",
-  "description": "Startet deine Lieblings-Playlist in Spotify, steuert Wiedergabe, Pause und Titelwechsel und spielt einen eigenen Webradio-Stream direkt in Aether.",
+  "description": "Spielt Musik, Künstler und Playlists auf Spotify („Spiele Queen“, „Spiele die Playlist Chill“) und setzt mit nur „Spotify“ das zuletzt Gehörte fort – mit Ansage, was läuft. Dazu Wiedergabe-Steuerung, Lieblings-Playlist und eigener Webradio-Stream.",
   "tags": [
     "spotify",
     "playlist",
@@ -59,12 +59,78 @@
       "utterances": [
         "(spiel|spiele|starte|start) [meine] [lieblings]playlist",
         "(spiel|spiele|starte) [meine] playlist (auf|in|bei|mit) spotify",
-        "(spiel|spiele) [meine] (lieblingsmusik|musik) (auf|in|bei|mit) spotify",
-        "spotify (starten|an|öffnen|oeffnen)"
+        "(spiel|spiele) [meine] (lieblingsmusik|musik) (auf|in|bei|mit) spotify"
       ],
       "handler": {
         "type": "builtin",
         "builtin": "spotify.playlist"
+      }
+    },
+    {
+      "id": "resume",
+      "title": "Spotify fortsetzen",
+      "icon": "play_arrow",
+      "risk": "low",
+      "utterances": [
+        "spotify",
+        "aether spotify",
+        "(spiel|spiele|starte|start) spotify",
+        "spotify (starten|an|öffnen|oeffnen|weiter|fortsetzen|abspielen)",
+        "mach spotify an"
+      ],
+      "handler": {
+        "type": "builtin",
+        "builtin": "spotify.play"
+      }
+    },
+    {
+      "id": "play_playlist",
+      "title": "Playlist suchen & abspielen",
+      "icon": "queue_music",
+      "risk": "low",
+      "utterances": [
+        "(spiel|spiele|starte) [die|meine] playlist {query}",
+        "(spiel|spiele|starte) [die|meine] playlist {query} (auf|in|bei|mit) spotify"
+      ],
+      "params": [
+        {
+          "name": "query",
+          "label": "Name der Playlist",
+          "type": "text",
+          "required": true
+        }
+      ],
+      "handler": {
+        "type": "builtin",
+        "builtin": "spotify.play",
+        "args": {
+          "query": "{query}",
+          "kind": "playlist"
+        }
+      }
+    },
+    {
+      "id": "play",
+      "title": "Auf Spotify abspielen",
+      "icon": "play_arrow",
+      "risk": "low",
+      "utterances": [
+        "(spiel|spiele) {query} (auf|in|bei|mit) spotify"
+      ],
+      "params": [
+        {
+          "name": "query",
+          "label": "Titel, Künstler, Album oder Podcast",
+          "type": "text",
+          "required": true
+        }
+      ],
+      "handler": {
+        "type": "builtin",
+        "builtin": "spotify.play",
+        "args": {
+          "query": "{query}"
+        }
       }
     },
     {
@@ -117,6 +183,8 @@
     }
   ],
   "changelog": [
+    "1.1.0: „Spiele …“ und „Spiele die Playlist …“ auf Spotify, „Spotify“ setzt das zuletzt Gehörte fort und sagt an, was läuft",
     "1.0.0: Erste Version – Playlist, Wiedergabe-Steuerung, eigener Webradio-Stream"
-  ]
+  ],
+  "minAppVersionCode": 123
 }
