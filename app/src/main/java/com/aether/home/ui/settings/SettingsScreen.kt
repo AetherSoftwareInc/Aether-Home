@@ -31,6 +31,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.BatteryChargingFull
@@ -96,6 +97,7 @@ private enum class SettingsSection(val label: String, val subtitle: String, val 
     ASSISTANT("Wake-Word", "Aktivierungswort & Aussprache", Icons.Rounded.Mic),
     AI("KI", "Cloud-KI Cloud, lokale KI, Live-Gespräch, Kontext", Icons.Rounded.Psychology),
     DASHBOARD("Dashboard-Modus", "Dauer-Hören, Autostart, Startbildschirm, Werkzeuge", Icons.Rounded.Dashboard),
+    ALARM("Wecker", "Weckton, sanft lauter, Taschenlampe", Icons.Rounded.Alarm),
     ROUTINES("Routinen & Briefing", "Gute Nacht, Morgen-Update, Akku-Schutz", Icons.Rounded.Bolt),
     LINK("Intercom & Aether Fast Drop", "Zweites Gerät im WLAN koppeln", Icons.Rounded.Wifi),
     SYSTEM("Systemverwaltung", "Privatsphäre, Device Admin, Freigaben", Icons.Rounded.AdminPanelSettings),
@@ -165,6 +167,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpenLegal: () -> Unit, onOpenStore: () 
                             SettingsSection.ENERGY -> EnergySection()
                             SettingsSection.ASSISTANT -> AssistantSettingsSection()
                             SettingsSection.DASHBOARD -> { DashboardSection(); ToolsSection() }
+                            SettingsSection.ALARM -> AlarmSection()
                             SettingsSection.ROUTINES -> RoutinesSection()
                             SettingsSection.LINK -> LinkSection()
                             SettingsSection.SYSTEM -> SystemSection()

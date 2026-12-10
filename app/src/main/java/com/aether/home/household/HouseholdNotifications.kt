@@ -23,11 +23,24 @@ import com.aether.home.R
  */
 object HouseholdNotifications {
     private const val CHANNEL_RING = "aether_ring_v1"
+    /** Für den sanften Wecker: Aether spielt den Ton selbst, die Benachrichtigung bleibt stumm. */
+    private const val CHANNEL_QUIET = "aether_alarm_quiet_v1"
     private const val TIMEOUT_MS = 10 * 60_000L
 
     fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val nm = context.getSystemService(NotificationManager::class.java)
+        if (nm.getNotificationChannel(CHANNEL_QUIET) == null) {
+            nm.createNotificationChannel(
+                NotificationChannel(CHANNEL_QUIET, "Sanfter Wecker", NotificationManager.IMPORTANCE_HIGH).apply {
+                    description = "Wecker, der leise anfängt. Der Ton kommt von Aether selbst."
+                    setSound(null, null)
+                    enableVibration(false)
+                    setBypassDnd(true)
+                    lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                },
+            )
+        }
         if (nm.getNotificationChannel(CHANNEL_RING) != null) return
         val sound = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM) ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
         nm.createNotificationChannel(
@@ -47,7 +60,7 @@ object HouseholdNotifications {
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) &&
             NotificationManagerCompat.from(context).areNotificationsEnabled()
 
-    fun showRinging(context: Context, r: Ringing) {
+    fun showRinging(context: Context, r: Ringing, silent: Boolean = false) {
         ensureChannel(context)
         if (!canPost(context)) return // In der App erscheint trotzdem die Klingel-Anzeige.
         val open = PendingIntent.getActivity(
@@ -61,7 +74,7 @@ object HouseholdNotifications {
             Intent(context, HouseholdReceiver::class.java).setAction(action).putExtra(HouseholdScheduler.EXTRA_ID, r.id),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val builder = NotificationCompat.Builder(context, CHANNEL_RING)
+        val builder = NotificationCompat.Builder(context, if (silent) CHANNEL_QUIET else CHANNEL_RING)
             .setSmallIcon(R.drawable.ic_alarm)
             .setContentTitle(r.title)
             .setContentText(r.text)
@@ -77,7 +90,7 @@ object HouseholdNotifications {
             .addAction(0, "Stopp", action(HouseholdScheduler.ACTION_STOP, 1))
         if (r.kind != RingKind.REMINDER) builder.addAction(0, "Schlummern (9 Min.)", action(HouseholdScheduler.ACTION_SNOOZE, 2))
         val n = builder.build()
-        if (r.kind != RingKind.REMINDER) n.flags = n.flags or Notification.FLAG_INSISTENT
+        if (r.kind != RingKind.REMINDER && !silent) n.flags = n.flags or Notification.FLAG_INSISTENT
         runCatching { NotificationManagerCompat.from(context).notify(r.id.hashCode(), n) }
     }
 

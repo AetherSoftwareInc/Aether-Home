@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Folder
@@ -203,6 +204,7 @@ internal fun StationaryDashboard(
                 DashboardShortcut(Icons.Rounded.PhotoCamera, "Kamera") { app.bridge.emit(com.aether.home.system.UiEvent.OPEN_CAMERA) }
                 DashboardShortcut(Icons.Rounded.PhotoLibrary, "Fotos") { app.bridge.emit(com.aether.home.system.UiEvent.OPEN_GALLERY) }
                 DashboardShortcut(Icons.Rounded.Lyrics, "Songtext") { app.bridge.emit(com.aether.home.system.UiEvent.OPEN_LYRICS) }
+                DashboardShortcut(Icons.Rounded.WbSunny, "Briefing") { vm.submit("Morgen-Briefing") }
             }
             extraShortcuts?.invoke()
         }

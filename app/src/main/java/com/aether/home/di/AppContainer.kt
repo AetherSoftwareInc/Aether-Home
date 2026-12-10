@@ -122,6 +122,11 @@ class AppContainer(app: Application) {
     val vision = com.aether.home.media.VisionService(app, cloud, fileShare)
     val imageGen = com.aether.home.connectors.ImageGenBuiltins(app, cloud, fileShare, connectivity)
     val privateSpotify = com.aether.home.connectors.PrivateSpotify(app, settings)
+    val alarmSettings = com.aether.home.household.AlarmSettingsStore(app)
+    val gentleAlarm = com.aether.home.household.GentleAlarm(app, alarmSettings, appScope) { playlist ->
+        privateSpotify.play(playlist, playlist = true) is com.aether.home.connectors.ActionResult.Done
+    }.also { household.gentleAlarm = it }
+    val sleepTimer = com.aether.home.household.SleepTimer(app, appScope) { radio.stop() }
     val tools = com.aether.home.connectors.ToolsBuiltins(app, http, cloud, radio, connectivity, privateSpotify) { guestMode }
 
     // ── 0.9: Mini-Memory, Fokus-Modus, NFC, Gastprofil ──

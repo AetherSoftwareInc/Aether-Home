@@ -131,7 +131,18 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
             }
         }
         // Radio leiser, solange Aether zuhört, nachdenkt oder spricht.
-        viewModelScope.launch { _status.collect { st -> c.radio.duck(st != AssistantStatus.IDLE) } }
+        viewModelScope.launch { _status.collect { st -> c.radio.duck(st != AssistantStatus.IDLE); c.gentleAlarm.ducked = st != AssistantStatus.IDLE } }
+        // Wecker ausgeschaltet: Guten Morgen mit Wetter und Terminen (einstellbar).
+        viewModelScope.launch {
+            c.household.alarmDismissed.collect {
+                if (!c.alarmSettings.state.value.briefing) return@collect
+                kotlinx.coroutines.delay(1_500)
+                val (text, card) = c.proactive.composeBriefing()
+                c.proactive.showCard(card)
+                append(ChatMessage.Role.AETHER, text)
+                c.voice.say(text)
+            }
+        }
         viewModelScope.launch {
             c.voice.speaking.collect { speaking ->
                 if (speaking) _status.value = AssistantStatus.SPEAKING
@@ -295,6 +306,27 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
         }
         c.routines.match(resolved)?.let { r -> runRoutine(r); return true }
         com.aether.home.core.sync.LinkParser.parse(resolved)?.let { cmd -> handleLink(cmd); return false }
+        // „Öffne die Kamera“ / „Zeig meine Fotos“: Aethers eigene Ansichten statt fremder Apps.
+        com.aether.home.core.connectors.StoreSearch.fold(resolved).let { f ->
+            if (Regex("^(oeffne|öffne|starte|zeig|zeige) (die |deine |aethers )?kamera$").matches(f)) {
+                c.bridge.emit(com.aether.home.system.UiEvent.OPEN_CAMERA); reply("Kamera ist offen."); return false
+            }
+            // Einschlaf-Timer: „Schlaftimer 30 Minuten“, „Musik aus in einer Stunde“, „Einschlaftimer aus“
+            if (Regex("\\b(einschlaf ?timer|schlaf ?timer|sleep ?timer)\\b").containsMatchIn(f) || Regex("^(musik|radio|spotify) (aus|ausmachen|stoppen) in ").containsMatchIn(f)) {
+                if (Regex("\\b(aus|stopp|stop|abbrechen|beenden|loeschen)$").containsMatchIn(f) && !Regex("\\d|minute|stunde").containsMatchIn(f)) {
+                    reply(if (c.sleepTimer.cancel()) "Einschlaf-Timer ist aus." else "Es läuft kein Einschlaf-Timer."); return false
+                }
+                val secs = com.aether.home.core.household.Durations.parse(resolved) ?: 30 * 60L
+                c.sleepTimer.start(secs)
+                reply("Okay, in ${com.aether.home.core.household.Durations.speak(secs)} blende ich die Musik langsam aus."); return false
+            }
+            if (Regex("^(zeig|zeige|oeffne|öffne) (mir )?(den |die )?(songtext|liedtext|lyrics|text)( (vom|von dem|zum) (song|lied))?$").matches(f) || f == "lyrics" || f == "songtext") {
+                c.bridge.emit(com.aether.home.system.UiEvent.OPEN_LYRICS); reply("Hier ist der Songtext."); return false
+            }
+            if (Regex("^(zeig|zeige|oeffne|öffne) (mir )?(meine |die |deine )?(fotos|bilder|galerie)$").matches(f)) {
+                c.bridge.emit(com.aether.home.system.UiEvent.OPEN_GALLERY); reply("Hier sind die Fotos."); return false
+            }
+        }
         c.householdAssistant.handle(resolved)?.let { r -> replyHousehold(r); return false }
         RadioParser.parse(resolved)?.let { cmd -> handleRadio(cmd); return false }
         com.aether.home.core.tools.GuestMode.parse(resolved)?.let { on -> setGuestMode(on); return false }
@@ -323,18 +355,6 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
             when (clean.trimEnd('.', '!', '?').lowercase(java.util.Locale.GERMAN)) {
                 "spotify verbinden" -> { reply(c.privateSpotify.beginConnection()); return false }
                 "spotify trennen" -> { reply(c.privateSpotify.disconnect()); return false }
-            }
-        }
-        // „Öffne die Kamera“ / „Zeig meine Fotos“: Aethers eigene Ansichten statt fremder Apps.
-        com.aether.home.core.connectors.StoreSearch.fold(resolved).let { f ->
-            if (Regex("^(oeffne|öffne|starte|zeig|zeige) (die |deine |aethers )?kamera$").matches(f)) {
-                c.bridge.emit(com.aether.home.system.UiEvent.OPEN_CAMERA); reply("Kamera ist offen."); return false
-            }
-            if (Regex("^(zeig|zeige|oeffne|öffne) (mir )?(den |die )?(songtext|liedtext|lyrics|text)( (vom|von dem|zum) (song|lied))?$").matches(f) || f == "lyrics" || f == "songtext") {
-                c.bridge.emit(com.aether.home.system.UiEvent.OPEN_LYRICS); reply("Hier ist der Songtext."); return false
-            }
-            if (Regex("^(zeig|zeige|oeffne|öffne) (mir )?(meine |die |deine )?(fotos|bilder|galerie)$").matches(f)) {
-                c.bridge.emit(com.aether.home.system.UiEvent.OPEN_GALLERY); reply("Hier sind die Fotos."); return false
             }
         }
         if (handleConnectorCommand(resolved)) return false

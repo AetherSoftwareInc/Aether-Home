@@ -250,20 +250,35 @@ class HouseholdRepository(
         }
     }
 
+    /** Sanfter Wecker (eigene Wiedergabe statt Benachrichtigungston); wird vom AppContainer gesetzt. */
+    var gentleAlarm: GentleAlarm? = null
+
+    /** Wecker wurde ausgeschaltet (nicht geschlummert) – Anlass fürs Morgen-Briefing. */
+    private val _alarmDismissed = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val alarmDismissed: kotlinx.coroutines.flow.SharedFlow<Unit> = _alarmDismissed
+
     private fun ring(r: Ringing) {
         _ringing.update { list -> list.filterNot { it.id == r.id } + r }
-        HouseholdNotifications.showRinging(context, r)
+        val alarm = gentleAlarm.takeIf { r.kind == RingKind.ALARM }
+        if (alarm != null) alarm.start(onTimeout = { stopRinging(r.id, dismissed = false) })
+        HouseholdNotifications.showRinging(context, r, silent = alarm != null)
     }
 
-    fun stopRinging(id: String? = null) {
+    fun stopRinging(id: String? = null) = stopRinging(id, dismissed = true)
+
+    private fun stopRinging(id: String?, dismissed: Boolean) {
         val stopped = if (id == null) _ringing.value else _ringing.value.filter { it.id == id }
         _ringing.update { list -> if (id == null) emptyList() else list.filterNot { it.id == id } }
         stopped.forEach { HouseholdNotifications.cancel(context, it.id) }
+        if (stopped.any { it.kind == RingKind.ALARM } && _ringing.value.none { it.kind == RingKind.ALARM }) {
+            gentleAlarm?.stop()
+            if (dismissed) _alarmDismissed.tryEmit(Unit)
+        }
     }
 
     fun snooze(minutes: Int, id: String? = null) {
         val targets = if (id == null) _ringing.value else _ringing.value.filter { it.id == id }
-        stopRinging(id)
+        stopRinging(id, dismissed = false)
         targets.forEach { scheduler.scheduleSnooze(it.id, System.currentTimeMillis() + minutes * 60_000L) }
     }
 
