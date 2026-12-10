@@ -54,8 +54,8 @@ import com.aether.home.ui.theme.AetherColors
 import com.aether.home.ui.theme.AetherTheme
 import kotlinx.coroutines.launch
 
-private enum class Screen { HOME, ASSISTANT, DROP, SETTINGS, STORE, HOUSEHOLD, RADIO, CAMERA, GALLERY }
-private enum class Route { LEGAL, HOME, ASSISTANT, DROP, SETTINGS, STORE, HOUSEHOLD, RADIO, CAMERA, GALLERY }
+private enum class Screen { HOME, ASSISTANT, DROP, SETTINGS, STORE, HOUSEHOLD, RADIO, CAMERA, GALLERY, LYRICS }
+private enum class Route { LEGAL, HOME, ASSISTANT, DROP, SETTINGS, STORE, HOUSEHOLD, RADIO, CAMERA, GALLERY, LYRICS }
 
 /**
  * Wurzel der UI. Bewusst ohne Navigation-Library: drei Routen + Overlay reichen,
@@ -124,6 +124,7 @@ fun AetherRoot(container: AppContainer) {
                                     UiEvent.OPEN_STORE -> { storeTarget = null; screen = Screen.STORE }
                                     UiEvent.OPEN_CAMERA -> screen = Screen.CAMERA
                                     UiEvent.OPEN_GALLERY -> screen = Screen.GALLERY
+                                    UiEvent.OPEN_LYRICS -> screen = Screen.LYRICS
                                 }
                             }
                         }
@@ -141,6 +142,7 @@ fun AetherRoot(container: AppContainer) {
                             screen == Screen.RADIO -> Route.RADIO
                             screen == Screen.CAMERA -> Route.CAMERA
                             screen == Screen.GALLERY -> Route.GALLERY
+                            screen == Screen.LYRICS -> Route.LYRICS
                             else -> Route.HOME
                         }
                         Column(Modifier.fillMaxSize()) {
@@ -186,6 +188,7 @@ fun AetherRoot(container: AppContainer) {
                                         )
                                     }
                                     Route.GALLERY -> com.aether.home.ui.home.GalleryScreen(onBack = { screen = Screen.HOME })
+                                    Route.LYRICS -> com.aether.home.ui.home.LyricsScreen(onBack = { screen = Screen.HOME })
                                     Route.SETTINGS -> SettingsScreen(
                                         onBack = { screen = Screen.HOME },
                                         onOpenLegal = { legalOpen = true },

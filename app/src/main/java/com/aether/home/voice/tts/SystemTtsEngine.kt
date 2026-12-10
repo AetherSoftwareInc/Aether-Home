@@ -26,6 +26,12 @@ data class SystemVoice(val name: String, val label: String, val quality: Int, va
 
 class SystemTtsEngine(context: Context) : VoiceEngine {
 
+    /** Eigene Audio-Session für die Systemstimme, damit sie per LoudnessEnhancer lauter gemacht werden kann. */
+    private val sessionId: Int = runCatching { context.getSystemService(android.media.AudioManager::class.java).generateAudioSessionId() }.getOrDefault(0)
+    private val boost = if (sessionId > 0) runCatching {
+        android.media.audiofx.LoudnessEnhancer(sessionId).apply { setTargetGain(VOICE_BOOST_MB); enabled = true }
+    }.getOrNull() else null
+
     override val id: String = SYSTEM_VOICE_ID
 
     private val appContext = context.applicationContext
@@ -137,7 +143,11 @@ class SystemTtsEngine(context: Context) : VoiceEngine {
             }
             engine.setSpeechRate(rate)
             engine.setPitch(pitch)
-            if (engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId) != TextToSpeech.SUCCESS) {
+            val params = android.os.Bundle().apply {
+                putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1f)
+                if (sessionId > 0) putInt(TextToSpeech.Engine.KEY_PARAM_SESSION_ID, sessionId)
+            }
+            if (engine.speak(text, TextToSpeech.QUEUE_FLUSH, params, utteranceId) != TextToSpeech.SUCCESS) {
                 finish(utteranceId)
             }
             cont.invokeOnCancellation { engine.stop() }

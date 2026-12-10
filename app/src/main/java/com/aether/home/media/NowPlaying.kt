@@ -25,6 +25,7 @@ data class NowPlaying(
     val packageName: String,
     val art: Bitmap?,
     val playing: Boolean,
+    val durationMs: Long = 0,
 )
 
 /**
@@ -107,7 +108,17 @@ class NowPlayingRepository(private val context: Context) {
             packageName = c.packageName,
             art = m.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) ?: m.getBitmap(MediaMetadata.METADATA_KEY_ART) ?: m.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON),
             playing = c.playbackState?.state == PlaybackState.STATE_PLAYING,
+            durationMs = m.getLong(MediaMetadata.METADATA_KEY_DURATION),
         )
+    }
+
+    /** Aktuelle Wiedergabeposition (ms), hochgerechnet seit der letzten Meldung der App; -1 = unbekannt. */
+    fun positionMs(): Long {
+        val st = current?.playbackState ?: return -1
+        if (st.position < 0) return -1
+        if (st.state != PlaybackState.STATE_PLAYING) return st.position
+        val elapsed = android.os.SystemClock.elapsedRealtime() - st.lastPositionUpdateTime
+        return st.position + (elapsed * st.playbackSpeed).toLong()
     }
 
     fun playPause() {

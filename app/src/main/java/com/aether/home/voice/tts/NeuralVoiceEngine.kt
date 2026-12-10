@@ -104,6 +104,8 @@ class PcmPlayer {
             .setTransferMode(AudioTrack.MODE_STREAM)
             .build()
         track = t
+        // Stimme lauter als die Systemlautstärke allein (≈ +8 dB), damit Aether über Musik/Raum gut hörbar ist.
+        val boost = runCatching { android.media.audiofx.LoudnessEnhancer(t.audioSessionId).apply { setTargetGain(VOICE_BOOST_MB); enabled = true } }.getOrNull()
         try {
             t.play()
             t.write(samples, 0, samples.size, AudioTrack.WRITE_BLOCKING)
@@ -112,6 +114,7 @@ class PcmPlayer {
             }
         } finally {
             runCatching { t.stop() }
+            boost?.release()
             t.release()
             track = null
         }
@@ -124,3 +127,6 @@ class PcmPlayer {
         }
     }
 }
+
+/** Lautstärke-Anhebung der Sprachausgabe in Millibel (800 = +8 dB). */
+internal const val VOICE_BOOST_MB = 800

@@ -330,6 +330,9 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
             if (Regex("^(oeffne|öffne|starte|zeig|zeige) (die |deine |aethers )?kamera$").matches(f)) {
                 c.bridge.emit(com.aether.home.system.UiEvent.OPEN_CAMERA); reply("Kamera ist offen."); return false
             }
+            if (Regex("^(zeig|zeige|oeffne|öffne) (mir )?(den |die )?(songtext|liedtext|lyrics|text)( (vom|von dem|zum) (song|lied))?$").matches(f) || f == "lyrics" || f == "songtext") {
+                c.bridge.emit(com.aether.home.system.UiEvent.OPEN_LYRICS); reply("Hier ist der Songtext."); return false
+            }
             if (Regex("^(zeig|zeige|oeffne|öffne) (mir )?(meine |die |deine )?(fotos|bilder|galerie)$").matches(f)) {
                 c.bridge.emit(com.aether.home.system.UiEvent.OPEN_GALLERY); reply("Hier sind die Fotos."); return false
             }
