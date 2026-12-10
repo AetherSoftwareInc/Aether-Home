@@ -335,7 +335,7 @@
         "audio"
       ],
       "manifest": "connectors/music/manifest.json",
-      "sha256": "cffb704971204030333de74dc5f5b98a17957783b3b9f5eff3f14a16ecf2f18e",
+      "sha256": "e62883760abf7e598a67ead80d069e00ea46a5d82ebbb418abe4a0ffac955874",
       "minAppVersionCode": 123,
       "actions": [
         "Play / Pause",
@@ -400,7 +400,7 @@
         "medien"
       ],
       "manifest": "connectors/spotify/manifest.json",
-      "sha256": "f26cf7007d39b852c39febb5f6544f3e7ee1d8607ade2de4ccd2c2a9677e610f",
+      "sha256": "a0acc7b0b88c5440aed3a5121bb7ad045d47cbe048777bf3653d90b9524f4bca",
       "minAppVersionCode": 123,
       "actions": [
         "Playlist starten",

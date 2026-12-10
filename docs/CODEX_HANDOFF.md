@@ -140,6 +140,10 @@ Wahrscheinliche Ursachen, bitte prüfen:
 - `MediaSessionManager.getActiveSessions()` braucht den Benachrichtigungszugriff („Läuft gerade“ / `MediaListenerService`). Ohne ihn gibt es keine Sitzung, dann läuft alles über den Intent. Spotify öffnet sich dabei womöglich nur und spielt nicht. Fallback prüfen, z. B. `spotify:search:<query>` mit anschließendem Play-Medienknopf, oder Elisa um den Zugriff bitten.
 - Matcher-Tests stehen in `core/src/test/.../FeatureNineTest.kt` (`newConnectorsMatchWithoutClashes`).
 
+**Noch eine Beobachtung von Elisa:** „Spiele das Lied Nie mehr“ (oder andere Titel) → Aether antwortet „Das kann ich leider noch nicht“.
+Dieser Text kommt aus `AssistantViewModel.answerWithAi()`: Die KI hat einen Befehl erzeugt, aber `handleConnectorCommand()` hat keinen passenden Konnektor gefunden. Wahrscheinlich ist der Musik-/Spotify-Konnektor nach der Neuinstallation auf dem A13 nicht installiert oder nicht aktiviert, oder die alte Version läuft noch.
+Ergänzt sind schon Sätze wie „Spiele das Lied/den Song/das Album X“, mit Test. Bitte prüfen, ob Musik-Player und Spotify-Konnektor nach einer frischen Installation aktiv sind. Ist ein passender Konnektor nur aus, soll Aether anbieten, ihn zu aktivieren, statt „kann ich nicht“ zu sagen.
+
 ### 6.3 Eigenes Wake-Word-Modell trainieren (Elisa hat „Weg 1“ gewählt)
 Problem: Der Offline-Spotter nutzt das englische Modell `sherpa-onnx-kws-zipformer-gigaspeech-3.3M`. „Aether“ wird über ~10 geratene BPE-Schreibweisen angenähert (`kwsKeywords` in `app/build.gradle.kts`), deshalb ist die Erkennung schlecht. Aktuell sind Aether, Hey Aether, Jarvis und Computer in den Einstellungen wählbar. Es löst nur das gewählte Wort aus (`KeywordSpotterEngine.awaitKeyword(accept=…)`).
 

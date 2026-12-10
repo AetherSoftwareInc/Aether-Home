@@ -115,6 +115,7 @@
       "icon": "play_arrow",
       "risk": "low",
       "utterances": [
+        "(spiel|spiele) (das lied|den song|das stück|den titel|das album) {query} (auf|in|bei|mit) spotify",
         "(spiel|spiele) {query} (auf|in|bei|mit) spotify"
       ],
       "params": [

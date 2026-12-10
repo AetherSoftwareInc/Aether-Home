@@ -148,6 +148,7 @@
       "icon": "search",
       "risk": "low",
       "utterances": [
+        "(spiel|spiele) (das lied|den song|das stück|den titel|das album) {query}",
         "(spiel|spiele) {query}",
         "(spiel|spiele) [etwas|was] von {query}"
       ],
