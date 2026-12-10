@@ -166,12 +166,16 @@ fun AssistantPanel(vm: AssistantViewModel, modifier: Modifier = Modifier, onOpen
                 }
                 FilledIconButton(
                     onClick = {
-                        if (c.wakeWord.hasMicPermission()) vm.startVoiceInput()
-                        else micPermission.launch(Manifest.permission.RECORD_AUDIO)
+                        when {
+                            status != AssistantStatus.IDLE -> vm.endConversation() // Zuhören/Denken/Sprechen beenden
+                            c.wakeWord.hasMicPermission() -> vm.startVoiceInput()
+                            else -> micPermission.launch(Manifest.permission.RECORD_AUDIO)
+                        }
                     },
                     modifier = Modifier.size(52.dp),
                 ) {
-                    Icon(painterResource(R.drawable.ic_mic), contentDescription = "Spracheingabe")
+                    if (status != AssistantStatus.IDLE) Icon(Icons.Rounded.Stop, contentDescription = "Beenden")
+                    else Icon(painterResource(R.drawable.ic_mic), contentDescription = "Spracheingabe")
                 }
             }
         }

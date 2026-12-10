@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "models": [
+    {
+      "id": "qwen2.5-1.5b",
+      "name": "Qwen 2.5 · 1,5 Mrd. (schlauer)",
+      "description": "Gutes Deutsch, versteht freie Formulierungen und übersetzt sie in Befehle. Auf Mittelklasse-Handys (z. B. Galaxy A13) ca. 2–4 Wörter pro Sekunde.",
+      "url": "https://huggingface.co/litert-community/Qwen2.5-1.5B-Instruct/resolve/main/Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv1280.task",
+      "fileName": "Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv1280.task",
+      "sizeMb": 1600,
+      "minRamGb": 3.5,
+      "template": "CHATML",
+      "license": "Apache-2.0",
+      "maxTokens": 1280,
+      "commands": true
+    },
+    {
+      "id": "qwen2.5-0.5b",
+      "name": "Qwen 2.5 · 0,5 Mrd. (schnell)",
+      "description": "Sehr schnell und sparsam, für kurze Fragen und Smalltalk. Weniger Allgemeinwissen, einfacheres Deutsch.",
+      "url": "https://huggingface.co/litert-community/Qwen2.5-0.5B-Instruct/resolve/main/Qwen2.5-0.5B-Instruct_multi-prefill-seq_q8_ekv1280.task",
+      "fileName": "Qwen2.5-0.5B-Instruct_multi-prefill-seq_q8_ekv1280.task",
+      "sizeMb": 550,
+      "minRamGb": 2.0,
+      "template": "CHATML",
+      "license": "Apache-2.0",
+      "maxTokens": 1280,
+      "commands": false
+    }
+  ]
+}

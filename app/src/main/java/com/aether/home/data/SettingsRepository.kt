@@ -81,6 +81,15 @@ data class AppSettings(
     val wakeSensitivity: Int = 3,
     /** Nach dem Einschalten des Geräts automatisch starten. */
     val autostartOnBoot: Boolean = false,
+    // ── seit 0.4.0: lokale KI ──
+    /** Aktives lokales Sprachmodell (leer = keins). */
+    val aiModelId: String = "",
+    /** Live-Gespräch: nach einer Antwort weiter zuhören, ohne erneut „Aether“ zu sagen. */
+    val conversationMode: Boolean = false,
+    /** Anschlussfragen („und morgen?“) mit der vorherigen Frage verbinden. */
+    val useContext: Boolean = true,
+    /** Experten: Prompt-Format erzwingen (leer = wie im Katalog). */
+    val aiTemplateOverride: String = "",
 )
 
 /** Alle Einstellungen lokal in DataStore – keine Cloud-Synchronisierung, kein Tracking. */
@@ -114,6 +123,10 @@ class SettingsRepository(private val context: Context) {
         val WAKE_BACKGROUND = booleanPreferencesKey("wake_background")
         val WAKE_SENSITIVITY = intPreferencesKey("wake_sensitivity")
         val AUTOSTART = booleanPreferencesKey("autostart_on_boot")
+        val AI_MODEL = stringPreferencesKey("ai_model_id")
+        val CONVERSATION = booleanPreferencesKey("conversation_mode")
+        val CONTEXT = booleanPreferencesKey("use_context")
+        val AI_TEMPLATE = stringPreferencesKey("ai_template_override")
     }
 
     private inline fun <reified E : Enum<E>> Preferences.enum(key: Preferences.Key<String>, default: E): E =
@@ -150,6 +163,10 @@ class SettingsRepository(private val context: Context) {
                 wakeWordBackground = p[Keys.WAKE_BACKGROUND] ?: d.wakeWordBackground,
                 wakeSensitivity = (p[Keys.WAKE_SENSITIVITY] ?: d.wakeSensitivity).coerceIn(1, 5),
                 autostartOnBoot = p[Keys.AUTOSTART] ?: d.autostartOnBoot,
+                aiModelId = p[Keys.AI_MODEL] ?: d.aiModelId,
+                conversationMode = p[Keys.CONVERSATION] ?: d.conversationMode,
+                useContext = p[Keys.CONTEXT] ?: d.useContext,
+                aiTemplateOverride = p[Keys.AI_TEMPLATE] ?: d.aiTemplateOverride,
             )
         }
         .distinctUntilChanged()
@@ -179,6 +196,10 @@ class SettingsRepository(private val context: Context) {
     suspend fun setWakeWordBackground(on: Boolean) = edit { it[Keys.WAKE_BACKGROUND] = on }
     suspend fun setWakeSensitivity(level: Int) = edit { it[Keys.WAKE_SENSITIVITY] = level.coerceIn(1, 5) }
     suspend fun setAutostartOnBoot(on: Boolean) = edit { it[Keys.AUTOSTART] = on }
+    suspend fun setAiModel(id: String) = edit { it[Keys.AI_MODEL] = id }
+    suspend fun setConversationMode(on: Boolean) = edit { it[Keys.CONVERSATION] = on }
+    suspend fun setUseContext(on: Boolean) = edit { it[Keys.CONTEXT] = on }
+    suspend fun setAiTemplateOverride(t: String) = edit { it[Keys.AI_TEMPLATE] = t }
 
     suspend fun setLocation(latitude: Double, longitude: Double, name: String) = edit {
         it[Keys.LAT] = latitude

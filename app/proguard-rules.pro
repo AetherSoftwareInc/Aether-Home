@@ -19,3 +19,12 @@
 -keep,includedescriptorclasses class com.aether.home.**$$serializer { *; }
 -keepclassmembers class com.aether.home.** { *** Companion; }
 -keepclasseswithmembers class com.aether.home.** { kotlinx.serialization.KSerializer serializer(...); }
+
+# Lokale KI (MediaPipe LLM Inference): JNI greift per Reflexion auf diese Klassen zu.
+-keep class com.google.mediapipe.** { *; }
+-dontwarn com.google.mediapipe.**
+-keep class com.google.protobuf.** { *; }
+-dontwarn com.google.protobuf.**
+-dontwarn com.google.auto.value.**
+-dontwarn javax.annotation.**
+-dontwarn org.checkerframework.**

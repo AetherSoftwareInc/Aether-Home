@@ -49,7 +49,8 @@ class VoiceController(
     private val engineMutex = Mutex()
     @Volatile private var rate = 1.0f
     @Volatile private var desiredId = SYSTEM_VOICE_ID
-    private var job: Job? = null
+    @Volatile private var job: Job? = null
+    private val queued = java.util.concurrent.CopyOnWriteArrayList<Job>()
 
     private val _speaking = MutableStateFlow(false)
     val speaking: StateFlow<Boolean> = _speaking.asStateFlow()
@@ -122,32 +123,56 @@ class VoiceController(
     }
 
     fun say(text: String) {
-        job?.cancel()
-        job = scope.launch {
-            _speaking.value = true
+        stop()
+        enqueue(text)
+    }
+
+    /**
+     * Hängt [text] an die Warteschlange an (z. B. Satz für Satz, während die KI noch schreibt).
+     * [speaking] bleibt true, bis die ganze Warteschlange gesprochen ist.
+     */
+    fun enqueue(text: String) {
+        if (text.isBlank()) return
+        val previous = job
+        _speaking.value = true
+        lateinit var self: Job
+        self = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             try {
-                engineMutex.withLock {
-                    var e = engine
-                    if (!e.prepare()) {
-                        if (e !== system) {
-                            val reason = (e as? NeuralVoiceEngine)?.lastError ?: "Stimme konnte nicht geladen werden"
-                            fallback(desiredId, reason)
-                            e = system
-                        }
-                        if (!system.prepare()) return@withLock
-                    }
-                    val prepared = SpeechTextPreprocessor.prepare(text)
-                    for (chunk in SpeechTextPreprocessor.chunks(prepared)) e.speak(chunk, rate)
-                }
+                previous?.join()
+                speakNow(text)
             } finally {
-                _speaking.value = false
+                if (job === self) _speaking.value = false
             }
+        }
+        job = self
+        queued += self
+        queued.removeAll { it.isCompleted }
+        self.start()
+    }
+
+    private suspend fun speakNow(text: String) {
+        engineMutex.withLock {
+            var e = engine
+            if (!e.prepare()) {
+                if (e !== system) {
+                    val reason = (e as? NeuralVoiceEngine)?.lastError ?: "Stimme konnte nicht geladen werden"
+                    fallback(desiredId, reason)
+                    e = system
+                }
+                if (!system.prepare()) return@withLock
+            }
+            val prepared = SpeechTextPreprocessor.prepare(text)
+            for (chunk in SpeechTextPreprocessor.chunks(prepared)) e.speak(chunk, rate)
         }
     }
 
     fun stop() {
+        queued.forEach { it.cancel() }
+        queued.clear()
         job?.cancel()
+        job = null
         engine.stop()
+        _speaking.value = false
     }
 
     /** Gibt das neuronale Modell frei (z. B. im Energiesparmodus); wird beim nächsten Sprechen neu geladen. */

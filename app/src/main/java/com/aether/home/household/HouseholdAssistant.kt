@@ -23,6 +23,9 @@ class HouseholdAssistant(private val repo: HouseholdRepository) {
 
     private var awaiting: Pair<HouseholdCommand.Kind, String>? = null
 
+    /** true, wenn eine Rückfrage offen ist („Wie lange soll der Timer laufen?“). */
+    val isAwaiting: Boolean get() = awaiting != null
+
     fun handle(input: String, now: LocalDateTime = LocalDateTime.now()): Reply? {
         val ringing = repo.ringing.value.isNotEmpty()
         val open = awaiting

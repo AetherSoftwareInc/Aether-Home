@@ -27,6 +27,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
+import com.aether.home.core.ai.ConversationEnd
+import com.aether.home.core.ai.FollowUpResolver
 
 enum class AssistantStatus { IDLE, LISTENING, THINKING, SPEAKING }
 
@@ -73,6 +78,11 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
 
     private var job: Job? = null
     private var notificationsAsked = false
+    private var lastUserResolved: String? = null
+    private var lastInputAt = 0L
+    private var lastReply = ""
+    @Volatile private var inConversation = false
+    private var conversationTurns = 0
 
     init {
         viewModelScope.launch {
@@ -80,7 +90,7 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
                 c.idle.onUserActivity() // beendet ggf. den Bildschirmschoner
                 c.presence.onUserActivity()
                 val command = event.command
-                if (command != null) submit(command) else startVoiceInput()
+                if (command != null) submit(command, fromVoice = true) else startVoiceInput()
             }
         }
         viewModelScope.launch {
@@ -123,7 +133,7 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
 
     private fun cleanExample(u: String) = u.replace(Regex("[\\[\\]()]"), "").replace(Regex("\\|[^ ]*"), "").replace(Regex("\\{(\\w+)}"), "…")
 
-    fun submit(text: String) {
+    fun submit(text: String, fromVoice: Boolean = false) {
         val clean = text.trim().take(MAX_INPUT)
         if (clean.isEmpty()) return
 
@@ -135,22 +145,14 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
         }
         append(ChatMessage.Role.USER, clean)
         c.voice.stop()
+        c.llm.cancel()
 
         job?.cancel()
         job = viewModelScope.launch {
             _status.value = AssistantStatus.THINKING
+            var ended = false
             try {
-                if (handleAwaiting(clean)) return@launch
-                c.householdAssistant.handle(clean)?.let { r -> replyHousehold(r); return@launch }
-                if (cancelWords.any { clean.equals(it, ignoreCase = true) } && _pending.value != null) {
-                    cancelPending(); return@launch
-                }
-                if (confirmWords.any { clean.equals(it, ignoreCase = true) } && _pending.value != null) {
-                    confirmPending(); return@launch
-                }
-                if (handleConnectorCommand(clean)) return@launch
-                val reply = c.brain.reply(clean, _messages.value)
-                reply(reply)
+                ended = process(clean, fromVoice)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -158,11 +160,123 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
             } finally {
                 if (_status.value == AssistantStatus.THINKING) _status.value = AssistantStatus.IDLE
             }
+            if (fromVoice && !ended) continueConversation()
         }
+    }
+
+    /** Verarbeitet eine Eingabe. Gibt true zurück, wenn das Gespräch damit beendet wurde. */
+    private suspend fun process(clean: String, fromVoice: Boolean): Boolean {
+        val settings = c.settings.current()
+        // Kontext: „und morgen?“ -> vollständige Frage (nur kurz nach der vorherigen Anfrage).
+        val now = System.currentTimeMillis()
+        val resolved = if (settings.useContext && now - lastInputAt < CONTEXT_MS) FollowUpResolver.resolve(clean, lastUserResolved) else clean
+        lastInputAt = now
+        lastUserResolved = resolved
+
+        if (handleAwaiting(clean)) return false
+        if (fromVoice && inConversation && _pending.value == null && ConversationEnd.isEnd(clean)) {
+            inConversation = false
+            reply(if (clean.lowercase().contains("danke")) "Gern geschehen!" else "Okay.")
+            return true
+        }
+        c.householdAssistant.handle(resolved)?.let { r -> replyHousehold(r); return false }
+        if (cancelWords.any { clean.equals(it, ignoreCase = true) } && _pending.value != null) {
+            cancelPending(); return false
+        }
+        if (confirmWords.any { clean.equals(it, ignoreCase = true) } && _pending.value != null) {
+            confirmPending(); return false
+        }
+        if (handleConnectorCommand(resolved)) return false
+        val aiActive = c.ai.active() != null
+        c.brain.known(resolved, aiAvailable = aiActive)?.let { reply(it); return false }
+        if (aiActive && answerWithAi(clean, resolved)) return false
+        reply(c.brain.reply(resolved, _messages.value))
+        return false
+    }
+
+    /** Antwort des lokalen Sprachmodells – Satz für Satz vorgelesen, während es noch schreibt. */
+    private suspend fun answerWithAi(original: String, resolved: String): Boolean {
+        val history = _messages.value
+            .filter { it.role == ChatMessage.Role.USER || it.role == ChatMessage.Role.AETHER }
+            .dropLast(1) // die aktuelle Eingabe
+            .filter { it.text != THINKING_TEXT }
+            .takeLast(16)
+            .map { com.aether.home.core.ai.Turn(it.role == ChatMessage.Role.USER, it.text) }
+        // Kontext-Auflösung nur weitergeben, wenn sie etwas ergänzt hat – sonst die Originalfrage (natürlicher für das Modell).
+        val input = if (resolved != original && !resolved.contains(" – ")) resolved else original
+        val msgId = nextId++
+        _messages.update { (it + ChatMessage(msgId, ChatMessage.Role.AETHER, THINKING_TEXT)).takeLast(MAX_HISTORY) }
+        val speakOn = c.settings.current().speakReplies
+        var blocked = false
+        val answer = try {
+            c.ai.answer(
+                input, history,
+                onText = { t -> if (!blocked && t.isNotBlank()) setMessageText(msgId, t) },
+                onSentence = { sentence ->
+                    if (c.moderation.checkAssistantOutput(sentence) is ModerationVerdict.Blocked) {
+                        blocked = true
+                        c.voice.stop()
+                    } else if (!blocked && speakOn) {
+                        _status.value = AssistantStatus.SPEAKING
+                        c.voice.enqueue(sentence)
+                    }
+                },
+            )
+        } catch (e: CancellationException) {
+            removeMessage(msgId)
+            throw e
+        } catch (e: Exception) {
+            removeMessage(msgId)
+            append(ChatMessage.Role.NOTICE, "Das KI-Modell konnte nicht antworten: ${e.message ?: "unbekannter Fehler"}. Prüfe Einstellungen → KI-Modell.")
+            return false
+        }
+        if (answer == null) { removeMessage(msgId); return false }
+
+        val command = answer.command
+        if (command != null) {
+            removeMessage(msgId)
+            append(ChatMessage.Role.NOTICE, "Verstanden als: „$command“")
+            c.householdAssistant.handle(command)?.let { replyHousehold(it); return true }
+            if (handleConnectorCommand(command)) return true
+            reply(answer.speech.ifBlank { "Das kann ich leider noch nicht." })
+            return true
+        }
+        val finalText = answer.speech.ifBlank { "Darauf habe ich gerade keine Antwort." }
+        if (blocked || c.moderation.checkAssistantOutput(finalText) is ModerationVerdict.Blocked) {
+            c.voice.stop()
+            setMessageText(msgId, "Diese Antwort wurde vom Inhaltsfilter zurückgehalten.")
+        } else {
+            setMessageText(msgId, finalText)
+            if (!answer.streamed && speakOn) speak(finalText)
+        }
+        lastReply = finalText
+        if (_status.value == AssistantStatus.THINKING) _status.value = if (c.voice.speaking.value) AssistantStatus.SPEAKING else AssistantStatus.IDLE
+        return true
+    }
+
+    private fun setMessageText(id: Long, text: String) =
+        _messages.update { list -> list.map { if (it.id == id) it.copy(text = text) else it } }
+
+    private fun removeMessage(id: Long) = _messages.update { list -> list.filterNot { it.id == id } }
+
+    /**
+     * Live-Gespräch: Nach der Antwort automatisch weiter zuhören – im Konversations-Modus immer,
+     * sonst nur, wenn Aether eine Rückfrage gestellt hat („Soll ich das ausführen?“).
+     */
+    private suspend fun continueConversation() {
+        val s = c.settings.current()
+        val asked = _pending.value != null || awaiting != null || c.householdAssistant.isAwaiting || lastReply.trimEnd().endsWith("?")
+        if (!s.conversationMode && !asked) { inConversation = false; return }
+        if (++conversationTurns > MAX_CONVERSATION_TURNS) { inConversation = false; conversationTurns = 0; return }
+        withTimeoutOrNull(90_000) { c.voice.speaking.first { !it } }
+        delay(300) // Nachhall der eigenen Stimme abwarten
+        inConversation = true
+        startVoiceInput(followUp = true)
     }
 
     private suspend fun replyHousehold(r: HouseholdAssistant.Reply) {
         _messages.update { (it + ChatMessage(nextId++, ChatMessage.Role.AETHER, r.text, r.lines)).takeLast(MAX_HISTORY) }
+        lastReply = r.text
         _status.value = AssistantStatus.IDLE
         speak(r.text + if (r.lines.isNotEmpty() && r.lines.size <= 6) " " + r.lines.joinToString(". ") else "")
         if (r.wantsNotifications && !notificationsAsked && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !HouseholdNotifications.canPost(c.appContext)) {
@@ -311,6 +425,7 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
             ModerationVerdict.Allowed -> text
         }
         append(ChatMessage.Role.AETHER, safe)
+        lastReply = safe
         _status.value = AssistantStatus.IDLE
         if (speak) speak(safe)
     }
@@ -319,9 +434,13 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
         if (c.settings.current().speakReplies) c.voice.say(text)
     }
 
-    fun startVoiceInput() {
+    fun startVoiceInput(followUp: Boolean = false) {
+        if (!followUp) { inConversation = false; conversationTurns = 0 }
         job?.cancel()
         c.voice.stop()
+        c.llm.cancel()
+        // Modell schon laden, während der Nutzer spricht – spart Sekunden bei der ersten Antwort.
+        viewModelScope.launch { runCatching { c.ai.preload() } }
         job = viewModelScope.launch {
             _status.value = AssistantStatus.LISTENING
             c.idle.hold(HOLD)
@@ -329,15 +448,26 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
                 when (val r = c.wakeWord.captureUtterance()) {
                     is CaptureResult.Heard -> {
                         _status.value = AssistantStatus.IDLE
-                        submit(r.alternatives.first())
+                        submit(r.alternatives.first(), fromVoice = true)
                     }
-                    else -> append(ChatMessage.Role.NOTICE, r.describe())
+                    // Im Live-Gespräch endet Stille das Gespräch leise – keine Fehlermeldung.
+                    else -> if (followUp) inConversation = false else append(ChatMessage.Role.NOTICE, r.describe())
                 }
             } finally {
                 c.idle.release(HOLD)
                 if (_status.value == AssistantStatus.LISTENING) _status.value = AssistantStatus.IDLE
             }
         }
+    }
+
+    /** Beendet ein laufendes Live-Gespräch (z. B. Tippen auf „Stopp“). */
+    fun endConversation() {
+        inConversation = false
+        conversationTurns = 0
+        job?.cancel()
+        c.voice.stop()
+        c.llm.cancel()
+        _status.value = AssistantStatus.IDLE
     }
 
     fun stopSpeaking() = c.voice.stop()
@@ -352,6 +482,10 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
         private const val MAX_HISTORY = 60
         private const val HOLD = "assistant"
         private const val MIN_CONFIDENCE = 0.3
+        /** Anschlussfragen beziehen sich nur auf Anfragen der letzten 5 Minuten. */
+        private const val CONTEXT_MS = 5 * 60_000L
+        private const val MAX_CONVERSATION_TURNS = 12
+        const val THINKING_TEXT = "…"
         private val confirmWords = listOf("ja", "ja bitte", "ok", "okay", "mach", "mach das", "ausführen", "senden", "los", "jawohl", "genau")
         private val cancelWords = listOf("nein", "nein danke", "abbrechen", "stopp", "stop", "lass", "vergiss es")
 

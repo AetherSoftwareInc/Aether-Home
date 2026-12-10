@@ -96,6 +96,8 @@ android {
         resources {
             excludes += setOf("/META-INF/{AL2.0,LGPL2.1}", "/META-INF/DEPENDENCIES", "/META-INF/LICENSE*", "/META-INF/NOTICE*")
         }
+        // sherpa-onnx und MediaPipe bringen evtl. beide die C++-Laufzeit mit.
+        jniLibs { pickFirsts += setOf("**/libc++_shared.so") }
     }
 }
 
@@ -249,7 +251,7 @@ abstract class SyncStoreAssets : DefaultTask() {
     fun run() {
         val out = outputDir.get().dir("store")
         fs.sync {
-            from(storeDir) { include("index.json", "connectors/**/manifest.json") }
+            from(storeDir) { include("index.json", "models.json", "connectors/**/manifest.json") }
             into(out)
         }
     }
@@ -317,8 +319,8 @@ dependencies {
     // Lokale Bildersuche: TensorFlow Lite (läuft komplett auf dem Gerät, keine Telemetrie).
     implementation(libs.tensorflow.lite)
 
-    // PLATZHALTER – weitere externe KI-Bibliotheken (erst bei Bedarf aktivieren):
-    // implementation("com.google.mediapipe:tasks-genai:<version>")       // lokales LLM (MediaPipe LLM Inference)
+    // Lokale KI: MediaPipe LLM Inference (Modelle werden erst bei Bedarf heruntergeladen, laufen komplett auf dem Gerät).
+    implementation(libs.mediapipe.tasks.genai)
 
     debugImplementation(libs.androidx.compose.ui.tooling)
     testImplementation(libs.junit)

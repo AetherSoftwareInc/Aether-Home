@@ -15,7 +15,7 @@ jobs:
       - name: Versionsnummer festlegen
         run: |
           echo "VERSION_CODE=$((100 + ${{ github.run_number }}))" >> "$GITHUB_ENV"
-          echo "VERSION_NAME=0.3.${{ github.run_number }}" >> "$GITHUB_ENV"
+          echo "VERSION_NAME=0.4.${{ github.run_number }}" >> "$GITHUB_ENV"
       # Das Repo nutzt SHA-256-Objekte; actions/checkout unterstuetzt das nicht,
       # ein normales git clone erkennt das Format automatisch.
       - name: Checkout (SHA-256-Repo)
@@ -37,13 +37,14 @@ jobs:
           path: ~/.android/debug.keystore
           key: aether-debug-keystore-v1
 
-      - name: Quellen prüfen (Stimmpakete, Bildmodell – nur Hinweis)
+      - name: Quellen prüfen (Stimmpakete, Bildmodell, KI-Modelle – nur Hinweis)
         continue-on-error: true
         run: |
           python3 - <<'EOF'
           import json, urllib.request
           urls = [p["archiveUrl"] for p in json.load(open("app/src/main/assets/voices/catalog.json"))["packs"] if p.get("archiveUrl")]
           urls.append("https://storage.googleapis.com/download.tensorflow.org/models/tflite/mobilenet_v1_1.0_224_quant_and_labels.zip")
+          urls += [m["url"] for m in json.load(open("store/models.json"))["models"]]
           for u in urls:
               try:
                   r = urllib.request.urlopen(urllib.request.Request(u, method="HEAD"), timeout=20)

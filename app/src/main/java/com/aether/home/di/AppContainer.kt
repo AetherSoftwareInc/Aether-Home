@@ -1,7 +1,6 @@
 package com.aether.home.di
 
 import android.app.Application
-import com.aether.home.assistant.AssistantBrain
 import com.aether.home.assistant.LocalRulesBrain
 import com.aether.home.connectors.ActionExecutor
 import com.aether.home.connectors.Builtins
@@ -89,7 +88,12 @@ class AppContainer(app: Application) {
      * PLATZHALTER: Hier das eigentliche KI-Modell einsetzen
      * (lokales LLM via MediaPipe LLM Inference / llama.cpp / Gemini Nano, oder Online-API).
      */
-    val brain: AssistantBrain = LocalRulesBrain(weather) { detailLevel }
+    val brain: LocalRulesBrain = LocalRulesBrain(weather) { detailLevel }
+
+    // ── Phase 2: lokale KI ──
+    val models = com.aether.home.ai.ModelManager(app, http, connectivity, appScope)
+    val llm = com.aether.home.ai.LocalLlm(app, appScope)
+    val ai = com.aether.home.ai.AiAssistant(models, llm, settings, connectors)
 
     /** Zuletzt bekannter Detailgrad (für synchrone Abfragen). */
     @Volatile var detailLevel = com.aether.home.core.settings.DetailLevel.BALANCED
@@ -126,6 +130,11 @@ class AppContainer(app: Application) {
             settings.settings.map { it.screensaverDelayMin }.distinctUntilChanged().collect { min ->
                 idle.overrideTimeoutMs = if (min > 0) min * 60_000L else null
             }
+        }
+        appScope.launch { models.refreshCatalog() }
+        // Akku sparen: Modell schneller freigeben.
+        appScope.launch {
+            power.profile.collect { p -> llm.idleUnloadMs = if (p.mode == PowerMode.ECO) 2 * 60_000L else 10 * 60_000L }
         }
         appScope.launch {
             power.profile.collect { p -> presence.analysisIntervalMs = if (p.mode == PowerMode.ECO) 2_500 else 1_000 }

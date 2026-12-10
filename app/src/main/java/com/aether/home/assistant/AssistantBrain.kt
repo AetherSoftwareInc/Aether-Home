@@ -48,24 +48,35 @@ class LocalRulesBrain(
     private val detail: () -> com.aether.home.core.settings.DetailLevel = { com.aether.home.core.settings.DetailLevel.BALANCED },
 ) : AssistantBrain {
 
-    override suspend fun reply(prompt: String, history: List<ChatMessage>): String {
+    override suspend fun reply(prompt: String, history: List<ChatMessage>): String =
+        known(prompt, aiAvailable = false)
+            ?: "Dafür brauche ich das lokale KI-Modell. Du kannst es unter Einstellungen → KI-Modell herunterladen – es läuft komplett auf dem Gerät."
+
+    /**
+     * Sofortige Antwort ohne KI – oder null, wenn die Frage etwas für das Sprachmodell ist.
+     * Mit KI werden nur Uhrzeit und Datum direkt beantwortet (dort ist die Regel genauer als jedes Modell).
+     */
+    fun known(prompt: String, aiAvailable: Boolean): String? {
         val brief = detail() == com.aether.home.core.settings.DetailLevel.BRIEF
         val p = prompt.lowercase(Locale.GERMAN)
+        val short = p.split(' ').size <= 6
         return when {
             "wie spät" in p || "uhrzeit" in p || p.startsWith("uhr") ->
                 "Es ist ${LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))} Uhr."
             "datum" in p || "welcher tag" in p || "welches datum" in p ->
                 "Heute ist ${LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, d. MMMM yyyy", Locale.GERMAN))}."
-            "wetter" in p || "temperatur" in p -> weather.state.value.data?.let { w ->
+            aiAvailable && !short -> null
+            ("wetter" in p || "temperatur" in p) && (!aiAvailable || "morgen" !in p) -> weather.state.value.data?.let { w ->
                 val look = WeatherCodes.describe(w.code)
                 if (brief) "${w.temperatureC.roundToInt()} Grad, ${look.text.lowercase(Locale.GERMAN)}." else
                 "In ${w.place} sind es gerade ${w.temperatureC.roundToInt()} Grad, ${look.text.lowercase(Locale.GERMAN)}. " +
                     "Gefühlt ${w.apparentC.roundToInt()} Grad."
             } ?: "Ich habe gerade keine Wetterdaten – bitte prüfe die Internetverbindung."
+            aiAvailable -> null
             p.startsWith("hallo") || p.startsWith("hi") || p.startsWith("guten") ->
                 "Hallo! Ich bin Aether. Frag mich nach Uhrzeit, Wetter oder Terminen – oder sag z. B. „Licht im Wohnzimmer an“. Weitere Fähigkeiten gibt es im Konnektoren-Store."
             "danke" in p -> "Gern geschehen!"
-            else -> "Dafür ist noch kein KI-Modell verbunden. (Platzhalter: AssistantBrain mit lokalem LLM oder Online-API verbinden.)"
+            else -> null
         }
     }
 }
