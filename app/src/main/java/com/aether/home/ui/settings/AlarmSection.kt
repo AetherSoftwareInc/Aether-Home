@@ -10,6 +10,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.FlashlightOn
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.WbTwilight
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedButton
@@ -48,7 +52,7 @@ internal fun AlarmSection() {
         set { it.copy(toneUri = uri?.toString().orEmpty(), toneName = name, source = AlarmSettings.SOURCE_RINGTONE) }
     }
 
-    AetherCard(title = "Weckton") {
+    AetherCard(title = "Weckton", icon = Icons.Rounded.MusicNote) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(selected = s.source == AlarmSettings.SOURCE_RINGTONE, onClick = { set { it.copy(source = AlarmSettings.SOURCE_RINGTONE) } }, label = { Text("Ton vom Handy") })
             FilterChip(selected = s.source == AlarmSettings.SOURCE_SPOTIFY, onClick = { set { it.copy(source = AlarmSettings.SOURCE_SPOTIFY) } }, label = { Text("Spotify-Playlist") })
@@ -77,7 +81,7 @@ internal fun AlarmSection() {
         }
     }
 
-    AetherCard(title = "Sanft aufwachen") {
+    AetherCard(title = "Sanft aufwachen", icon = Icons.Rounded.WbTwilight) {
         SettingRow("Leise anfangen und langsam lauter werden", "Aus = sofort volle Lautstärke") {
             Switch(checked = s.gentle, onCheckedChange = { v -> set { it.copy(gentle = v) } })
         }
@@ -96,7 +100,7 @@ internal fun AlarmSection() {
         }
     }
 
-    AetherCard(title = "Extras") {
+    AetherCard(title = "Extras", icon = Icons.Rounded.FlashlightOn) {
         SettingRow("Taschenlampe blinkt beim Klingeln") {
             Switch(checked = s.flash, onCheckedChange = { v -> set { it.copy(flash = v) } })
         }

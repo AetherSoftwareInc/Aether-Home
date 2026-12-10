@@ -109,7 +109,7 @@ internal fun AssistantSettingsSection() {
 
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Button(onClick = { showCalibration = true }) { Text("Aussprache anlernen") }
-        if (com.aether.home.BuildConfig.DEBUG) {
+        if (com.aether.home.BuildConfig.DEV_TOOLS) {
             var trainNote by remember { mutableStateOf<String?>(null) }
             var trainCount by remember { mutableStateOf(0) }
             OutlinedButton(enabled = trainNote?.startsWith("Aufnahme läuft") != true, onClick = {

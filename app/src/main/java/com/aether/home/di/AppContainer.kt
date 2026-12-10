@@ -158,6 +158,9 @@ class AppContainer(app: Application) {
         builtins.vision = vision
         builtins.imageGen = imageGen
         builtins.tools = tools
+        builtins.home = com.aether.home.connectors.HomeBuiltins(bridge, sleepTimer) {
+            val (text, card) = proactive.composeBriefing(); proactive.showCard(card); text
+        }
         builtins.latestImage = {
             fileShare.recentImage()?.let { vision.load(it) }
                 ?: link.latestFile { it.startsWith("image/") }?.let { (_, f) -> vision.load(f) }

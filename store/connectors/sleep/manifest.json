@@ -1,0 +1,91 @@
+{
+  "schemaVersion": 1,
+  "id": "aether.sleep",
+  "name": "Einschlaf-Timer",
+  "version": "1.0.0",
+  "versionCode": 1,
+  "category": "media",
+  "icon": "bedtime",
+  "author": "Aether Home",
+  "description": "Musik zum Einschlafen: Nach der gewählten Zeit wird Spotify, Radio & Co. über eine Minute langsam leiser und dann angehalten. Am nächsten Tag ist die Lautstärke wieder normal.",
+  "tags": [
+    "einschlafen",
+    "schlaftimer",
+    "sleep timer",
+    "einschlaftimer",
+    "musik aus",
+    "nacht",
+    "medien"
+  ],
+  "minAppVersionCode": 131,
+  "permissions": [],
+  "settings": [
+    {
+      "key": "default_minutes",
+      "label": "Standard-Dauer",
+      "type": "choice",
+      "default": "30",
+      "options": [
+        {
+          "value": "15",
+          "label": "15 Minuten"
+        },
+        {
+          "value": "30",
+          "label": "30 Minuten"
+        },
+        {
+          "value": "45",
+          "label": "45 Minuten"
+        },
+        {
+          "value": "60",
+          "label": "60 Minuten"
+        },
+        {
+          "value": "90",
+          "label": "90 Minuten"
+        }
+      ]
+    }
+  ],
+  "actions": [
+    {
+      "id": "start",
+      "title": "Einschlaf-Timer starten",
+      "icon": "bedtime",
+      "risk": "low",
+      "utterances": [
+        "(einschlaftimer|schlaftimer|sleeptimer|sleep timer) [auf|für|fuer|in|von] {duration}",
+        "(einschlaftimer|schlaftimer|sleeptimer|sleep timer) [starten|an|bitte]",
+        "(musik|radio|spotify) (aus|ausmachen|ausblenden) in {duration}",
+        "(stell|starte) [einen|den] (einschlaftimer|schlaftimer) [auf|für|fuer] {duration}"
+      ],
+      "params": [
+        {
+          "name": "duration",
+          "label": "Dauer",
+          "type": "text",
+          "required": false
+        }
+      ],
+      "handler": {
+        "type": "builtin",
+        "builtin": "sleep.start"
+      }
+    },
+    {
+      "id": "cancel",
+      "title": "Einschlaf-Timer aus",
+      "icon": "schedule",
+      "risk": "low",
+      "utterances": [
+        "(einschlaftimer|schlaftimer|sleeptimer) (aus|stopp|stoppen|abbrechen|beenden)"
+      ],
+      "handler": {
+        "type": "builtin",
+        "builtin": "sleep.cancel"
+      }
+    }
+  ]
+}

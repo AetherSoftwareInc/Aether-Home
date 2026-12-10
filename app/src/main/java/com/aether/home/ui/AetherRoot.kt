@@ -204,6 +204,7 @@ fun AetherRoot(container: AppContainer) {
                                 val selected = when (screen) {
                                     Screen.HOME -> MobileDestination.DEVICES
                                     Screen.DROP -> MobileDestination.DROP
+                                    Screen.GALLERY -> MobileDestination.PHOTOS
                                     Screen.SETTINGS, Screen.STORE -> MobileDestination.SETTINGS
                                     else -> MobileDestination.ASSISTANT
                                 }
@@ -212,6 +213,7 @@ fun AetherRoot(container: AppContainer) {
                                         MobileDestination.DEVICES -> Screen.HOME
                                         MobileDestination.ASSISTANT -> Screen.ASSISTANT
                                         MobileDestination.DROP -> Screen.DROP
+                                        MobileDestination.PHOTOS -> Screen.GALLERY
                                         MobileDestination.SETTINGS -> Screen.SETTINGS
                                     }
                                 }

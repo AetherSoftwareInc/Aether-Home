@@ -88,6 +88,7 @@ android {
         buildConfigField("String", "GOOGLE_DEFAULT_KEY", "\"$googleDefaultKey\"")
         buildConfigField("boolean", "MODERATION_ENABLED", "$moderationEnabledLocal")
         buildConfigField("boolean", "PRIVATE_SPOTIFY", "false")
+        buildConfigField("boolean", "DEV_TOOLS", "false")
         manifestPlaceholders["privateSpotify"] = "false"
         buildConfigField(
             "String[]", "STORE_INDEX_URLS",
@@ -112,6 +113,9 @@ android {
         debug {
             val privateSpotify = providers.gradleProperty("aether.privateSpotify").orNull == "true"
             buildConfigField("boolean", "PRIVATE_SPOTIFY", "$privateSpotify")
+            // Wake-Word-Mitschnitt + Trainings-Aufnahme: nur in lokalen Testbuilds mit -Paether.devTools=true,
+            // NIE in der Test-APK, die der Build-Server veröffentlicht.
+            buildConfigField("boolean", "DEV_TOOLS", "${providers.gradleProperty("aether.devTools").orNull == "true"}")
             manifestPlaceholders["privateSpotify"] = privateSpotify.toString()
             if (hasReleaseKey) signingConfig = signingConfigs.getByName("aether")
         }

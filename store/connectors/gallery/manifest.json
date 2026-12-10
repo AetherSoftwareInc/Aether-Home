@@ -1,0 +1,53 @@
+{
+  "schemaVersion": 1,
+  "id": "aether.gallery",
+  "name": "Kamera & Fotos",
+  "version": "1.0.0",
+  "versionCode": 1,
+  "category": "media",
+  "icon": "photo_camera",
+  "author": "Aether Home",
+  "description": "Öffnet Aethers eigene Kamera (Frontkamera zuerst, Auslöser speichert unter Bilder/Aether) und die Galerie mit allen Fotos, die Aether gemacht hat.",
+  "tags": [
+    "kamera",
+    "foto",
+    "fotos",
+    "galerie",
+    "bilder",
+    "selfie",
+    "medien"
+  ],
+  "minAppVersionCode": 131,
+  "permissions": [],
+  "settings": [],
+  "actions": [
+    {
+      "id": "camera",
+      "title": "Kamera öffnen",
+      "icon": "photo_camera",
+      "risk": "low",
+      "utterances": [
+        "(öffne|oeffne|starte|zeig) [die|deine] kamera",
+        "kamera (öffnen|oeffnen|starten|an)"
+      ],
+      "handler": {
+        "type": "builtin",
+        "builtin": "screen.camera"
+      }
+    },
+    {
+      "id": "gallery",
+      "title": "Fotos zeigen",
+      "icon": "perm_media",
+      "risk": "low",
+      "utterances": [
+        "(zeig|zeige|öffne|oeffne) [mir] [meine|die|deine] (fotos|bilder|galerie)",
+        "(fotos|galerie) (zeigen|öffnen|oeffnen)"
+      ],
+      "handler": {
+        "type": "builtin",
+        "builtin": "screen.gallery"
+      }
+    }
+  ]
+}

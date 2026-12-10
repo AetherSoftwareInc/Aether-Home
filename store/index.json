@@ -35,6 +35,30 @@
       ]
     },
     {
+      "id": "aether.briefing",
+      "name": "Morgen-Briefing",
+      "version": "1.0.0",
+      "versionCode": 1,
+      "category": "organization",
+      "description": "Auf Zuruf oder per Knopf: Wetter, Termine, Wecker und Erinnerungen für heute in einem kurzen Überblick.",
+      "icon": "today",
+      "tags": [
+        "briefing",
+        "morgen",
+        "überblick",
+        "tag",
+        "wetter",
+        "termine",
+        "organisation"
+      ],
+      "manifest": "connectors/briefing/manifest.json",
+      "sha256": "b448cd6ad51c7d9f7a54b0988c49d5e81f60681e18770e1e603cf88c74d7a596",
+      "minAppVersionCode": 131,
+      "actions": [
+        "Briefing"
+      ]
+    },
+    {
       "id": "aether.calendar",
       "name": "Kalender",
       "version": "1.0.0",
@@ -126,6 +150,31 @@
       "actions": [
         "E-Mail schreiben",
         "Fotos per E-Mail senden"
+      ]
+    },
+    {
+      "id": "aether.gallery",
+      "name": "Kamera & Fotos",
+      "version": "1.0.0",
+      "versionCode": 1,
+      "category": "media",
+      "description": "Öffnet Aethers eigene Kamera (Frontkamera zuerst, Auslöser speichert unter Bilder/Aether) und die Galerie mit allen Fotos, die Aether gemacht hat.",
+      "icon": "photo_camera",
+      "tags": [
+        "kamera",
+        "foto",
+        "fotos",
+        "galerie",
+        "bilder",
+        "selfie",
+        "medien"
+      ],
+      "manifest": "connectors/gallery/manifest.json",
+      "sha256": "b3b2ac3400abe996ca7576cad1c4e895489b43d7710cfe222de342b4967f6a46",
+      "minAppVersionCode": 131,
+      "actions": [
+        "Kamera öffnen",
+        "Fotos zeigen"
       ]
     },
     {
@@ -277,6 +326,30 @@
       ]
     },
     {
+      "id": "aether.lyrics",
+      "name": "Songtext",
+      "version": "1.0.0",
+      "versionCode": 1,
+      "category": "media",
+      "description": "Zeigt den Text zum Song, der gerade läuft (Spotify, YouTube Music, Radio …). Bei den meisten Songs läuft die aktuelle Zeile synchron mit. Texte kommen von LRCLIB; gesendet werden nur Titel, Künstler und Länge.",
+      "icon": "music",
+      "tags": [
+        "songtext",
+        "lyrics",
+        "liedtext",
+        "karaoke",
+        "spotify",
+        "musik",
+        "medien"
+      ],
+      "manifest": "connectors/lyrics/manifest.json",
+      "sha256": "893ea279980e0c0c712e3af6b780f786c176679207f900792a4d4a5a1953f6ae",
+      "minAppVersionCode": 131,
+      "actions": [
+        "Songtext zeigen"
+      ]
+    },
+    {
       "id": "aether.messenger",
       "name": "Messenger",
       "version": "1.1.0",
@@ -377,6 +450,31 @@
         "PC einschalten",
         "Webhook auslösen",
         "Server-Befehl ausführen"
+      ]
+    },
+    {
+      "id": "aether.sleep",
+      "name": "Einschlaf-Timer",
+      "version": "1.0.0",
+      "versionCode": 1,
+      "category": "media",
+      "description": "Musik zum Einschlafen: Nach der gewählten Zeit wird Spotify, Radio & Co. über eine Minute langsam leiser und dann angehalten. Am nächsten Tag ist die Lautstärke wieder normal.",
+      "icon": "bedtime",
+      "tags": [
+        "einschlafen",
+        "schlaftimer",
+        "sleep timer",
+        "einschlaftimer",
+        "musik aus",
+        "nacht",
+        "medien"
+      ],
+      "manifest": "connectors/sleep/manifest.json",
+      "sha256": "3bc2b12f0e0ea42dacc6d419553f0fe264449a5500d2eab08f8585dcf67f5c41",
+      "minAppVersionCode": 131,
+      "actions": [
+        "Einschlaf-Timer starten",
+        "Einschlaf-Timer aus"
       ]
     },
     {

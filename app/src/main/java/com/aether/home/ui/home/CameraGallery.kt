@@ -45,6 +45,7 @@ import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -65,6 +66,8 @@ import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.aether.home.ui.components.LocalAppContainer
 import com.aether.home.ui.theme.AetherColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -92,8 +95,19 @@ private suspend fun loadAetherPhotos(context: Context): List<Uri> = withContext(
 
 private suspend fun loadBitmap(context: Context, uri: Uri, thumb: Boolean): Bitmap? = withContext(Dispatchers.IO) {
     runCatching {
-        if (thumb && Build.VERSION.SDK_INT >= 29) context.contentResolver.loadThumbnail(uri, Size(360, 360), null)
-        else context.contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it) }
+        val thumbnail = if (thumb && Build.VERSION.SDK_INT >= 29) {
+            runCatching { context.contentResolver.loadThumbnail(uri, Size(360, 360), null) }.getOrNull()
+        } else null
+        thumbnail ?: run {
+            val resolver = context.contentResolver
+            val opts = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            resolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, opts) }
+            val limit = if (thumb) 360 else 1440
+            opts.inSampleSize = 1
+            while (maxOf(opts.outWidth, opts.outHeight) / opts.inSampleSize > limit) opts.inSampleSize *= 2
+            opts.inJustDecodeBounds = false
+            resolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, opts) }
+        }
     }.getOrNull()
 }
 
@@ -110,38 +124,75 @@ private fun ScreenHeader(title: String, onBack: () -> Unit, action: (@Composable
 @Composable
 fun GalleryScreen(onBack: () -> Unit) {
     val context = LocalContext.current
-    val photos by produceState(initialValue = emptyList<Uri>()) { value = loadAetherPhotos(context) }
+    val c = LocalAppContainer.current
+    val scope = rememberCoroutineScope()
+    val inbox by c.link.inbox.collectAsStateWithLifecycle()
+    val local by produceState(initialValue = emptyList<Uri>()) { value = loadAetherPhotos(context) }
+    val received = remember(inbox) {
+        inbox.filter { it.mime.startsWith("image/") }.mapNotNull { item ->
+            c.link.fileOf(item)?.let { c.fileShare.fromPrivateFile(it, item.mime).uri }
+        }
+    }
+    val photos = (received + local).distinct()
     var open by remember { mutableStateOf<Uri?>(null) }
+    var exportSource by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    var status by remember { mutableStateOf<String?>(null) }
+    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/*")) { destination ->
+        val source = exportSource?.let(Uri::parse)
+        exportSource = null
+        if (source != null && destination != null) scope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    val resolver = context.contentResolver
+                    checkNotNull(resolver.openInputStream(source)).use { input ->
+                        checkNotNull(resolver.openOutputStream(destination)).use { output -> input.copyTo(output) }
+                    }
+                }.isSuccess
+            }
+            status = if (ok) "Bild gespeichert." else "Bild konnte nicht gespeichert werden."
+        }
+    }
     BackHandler { if (open != null) open = null else onBack() }
 
     Column(Modifier.fillMaxSize().background(AetherColors.Background)) {
-        ScreenHeader("Aethers Fotos (${photos.size})", onBack)
-        if (photos.isEmpty()) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("Noch keine Fotos. Sag „Mach ein Foto“ oder öffne die Kamera.", color = AetherColors.TextDim)
+        ScreenHeader(if (open == null) "Bilder" else "Bild ansehen", if (open == null) onBack else ({ open = null; status = null }))
+        status?.let { Text(it, color = AetherColors.Accent, modifier = Modifier.padding(horizontal = 16.dp)) }
+        val uri = open
+        if (uri != null) {
+            val picture by produceState<Bitmap?>(null, uri) { value = loadBitmap(context, uri, thumb = false) }
+            Box(Modifier.weight(1f).fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) {
+                picture?.let { Image(it.asImageBitmap(), "Bildvorschau", Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+            }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.Center) {
+                TextButton(onClick = {
+                    exportSource = uri.toString()
+                    export.launch(c.fileShare.describe(uri)?.name ?: "Aether-Bild.jpg")
+                }) { Text("Speichern unter …") }
+                TextButton(onClick = {
+                    scope.launch {
+                        status = c.fileShare.describe(uri)?.let { c.link.sendFile(it) } ?: "Bild nicht verfügbar."
+                    }
+                }) { Text("Per Fast Drop senden") }
+            }
+        } else if (photos.isEmpty()) {
+            Box(Modifier.fillMaxSize().padding(20.dp), contentAlignment = Alignment.Center) {
+                Text("Hier erscheinen Aether-Fotos und Bilder aus Fast Drop.", color = AetherColors.TextDim)
             }
         } else {
+            Text("Aether-Fotos und Fast-Drop-Eingänge", color = AetherColors.TextDim, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
             LazyVerticalGrid(
-                columns = GridCells.Adaptive(150.dp),
+                columns = GridCells.Adaptive(135.dp),
                 modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                items(photos, key = { it.toString() }) { uri ->
-                    val bmp by produceState<Bitmap?>(null, uri) { value = loadBitmap(context, uri, thumb = true) }
-                    Box(
-                        Modifier.aspectRatio(1f).clip(RoundedCornerShape(12.dp)).background(AetherColors.SurfaceHigh).clickable { open = uri },
-                    ) {
-                        bmp?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+                items(photos, key = { it.toString() }) { imageUri ->
+                    val bmp by produceState<Bitmap?>(null, imageUri) { value = loadBitmap(context, imageUri, thumb = true) }
+                    Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(14.dp)).background(AetherColors.SurfaceHigh).clickable { open = imageUri; status = null }) {
+                        bmp?.let { Image(it.asImageBitmap(), "Bild öffnen", Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
                     }
                 }
             }
-        }
-    }
-    open?.let { uri ->
-        val big by produceState<Bitmap?>(null, uri) { value = loadBitmap(context, uri, thumb = false) }
-        Box(Modifier.fillMaxSize().background(Color.Black).clickable { open = null }, contentAlignment = Alignment.Center) {
-            big?.let { Image(it.asImageBitmap(), "Foto", Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
         }
     }
 }

@@ -150,7 +150,7 @@ class KeywordSpotterEngine(private val context: Context) {
         var gain = 4f
         val floats = FloatArray(chunk.size)
         // Nur Testbuilds: die letzten 12 s, die der Spotter hört, als WAV ablegen (zum Auswerten am PC).
-        val debugTap = if (com.aether.home.BuildConfig.DEBUG) DebugTap(context, "$tag-$mode") else null
+        val debugTap = if (com.aether.home.BuildConfig.DEV_TOOLS) DebugTap(context, "$tag-$mode") else null
         var streamToRelease: com.k2fsa.sherpa.onnx.OnlineStream? = null
         try {
             val stream = kws.createStream("").also { streamToRelease = it }

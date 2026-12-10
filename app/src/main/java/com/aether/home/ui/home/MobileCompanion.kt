@@ -12,6 +12,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -46,7 +47,7 @@ import com.aether.home.ui.settings.QuickDropPanel
 import com.aether.home.ui.theme.AetherColors
 import kotlinx.coroutines.launch
 
-internal enum class MobileDestination { DEVICES, ASSISTANT, DROP, SETTINGS }
+internal enum class MobileDestination { DEVICES, ASSISTANT, PHOTOS, DROP, SETTINGS }
 
 @Composable
 internal fun MobileNavigation(selected: MobileDestination, onSelect: (MobileDestination) -> Unit) {
@@ -55,10 +56,12 @@ internal fun MobileNavigation(selected: MobileDestination, onSelect: (MobileDest
             icon = { Icon(Icons.Rounded.Dashboard, null) }, label = { Text("Geräte") })
         NavigationBarItem(selected == MobileDestination.ASSISTANT, { onSelect(MobileDestination.ASSISTANT) },
             icon = { Icon(Icons.Rounded.Mic, null) }, label = { Text("Assistent") })
+        NavigationBarItem(selected == MobileDestination.PHOTOS, { onSelect(MobileDestination.PHOTOS) },
+            icon = { Icon(Icons.Rounded.PhotoLibrary, null) }, label = { Text("Bilder") })
         NavigationBarItem(selected == MobileDestination.DROP, { onSelect(MobileDestination.DROP) },
             icon = { Icon(Icons.Rounded.Folder, null) }, label = { Text("Fast Drop") })
         NavigationBarItem(selected == MobileDestination.SETTINGS, { onSelect(MobileDestination.SETTINGS) },
-            icon = { Icon(Icons.Rounded.Settings, null) }, label = { Text("Einstellungen") })
+            icon = { Icon(Icons.Rounded.Settings, null) }, label = { Text("Setup") })
     }
 }
 
@@ -75,7 +78,10 @@ internal fun MobileDevicesScreen() {
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("Geräte", style = MaterialTheme.typography.headlineMedium)
+            Column {
+                Text("Aether Home", style = MaterialTheme.typography.labelLarge, color = AetherColors.Accent)
+                Text("Meine Geräte", style = MaterialTheme.typography.headlineMedium)
+            }
             if (link.enabled) OutlinedButton(enabled = !link.searching, onClick = { scope.launch { c.link.discover() } }) {
                 Text(if (link.searching) "Sucht …" else "Suchen")
             }
@@ -86,6 +92,8 @@ internal fun MobileDevicesScreen() {
                 Text(if (dashboard) "Stationäres Dashboard" else "Aether-Gerät im WLAN",
                     style = MaterialTheme.typography.bodyMedium, color = AetherColors.TextDim)
                 if (dashboard) {
+                    if (peer.settingsAllowed) Text("Aktivierungswort · Mikrofon · Sprachausgabe",
+                        style = MaterialTheme.typography.bodySmall, color = AetherColors.TextDim)
                     if (peer.settingsAllowed) Button(onClick = { selected = peer }) { Text("Gerät einstellen") }
                     else Text("Aktiviere auf dem Dashboard „Geräteverwaltung vom Handy“ und suche erneut.",
                         style = MaterialTheme.typography.bodySmall, color = AetherColors.TextDim)

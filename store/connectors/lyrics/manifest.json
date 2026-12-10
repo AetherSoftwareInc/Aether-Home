@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "id": "aether.lyrics",
+  "name": "Songtext",
+  "version": "1.0.0",
+  "versionCode": 1,
+  "category": "media",
+  "icon": "music",
+  "author": "Aether Home",
+  "description": "Zeigt den Text zum Song, der gerade läuft (Spotify, YouTube Music, Radio …). Bei den meisten Songs läuft die aktuelle Zeile synchron mit. Texte kommen von LRCLIB; gesendet werden nur Titel, Künstler und Länge.",
+  "tags": [
+    "songtext",
+    "lyrics",
+    "liedtext",
+    "karaoke",
+    "spotify",
+    "musik",
+    "medien"
+  ],
+  "minAppVersionCode": 131,
+  "permissions": [],
+  "settings": [],
+  "actions": [
+    {
+      "id": "show",
+      "title": "Songtext zeigen",
+      "icon": "music",
+      "risk": "low",
+      "utterances": [
+        "zeig [mir] [den] (songtext|liedtext|lyrics|text) [vom|zum] [song|lied]",
+        "(songtext|liedtext|lyrics) [anzeigen|zeigen|bitte]",
+        "was singt (der|die|er|sie) da"
+      ],
+      "handler": {
+        "type": "builtin",
+        "builtin": "screen.lyrics"
+      }
+    }
+  ]
+}

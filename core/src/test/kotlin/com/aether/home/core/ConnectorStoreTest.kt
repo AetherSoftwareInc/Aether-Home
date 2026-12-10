@@ -32,10 +32,10 @@ class ConnectorStoreTest {
 
     @Test fun exactlyTheTenStartConnectorsInTheRightCategories() {
         val byCategory = manifests.groupBy({ it.categoryEnum }, { it.id })
-        assertEquals(18, manifests.size)
+        assertEquals(22, manifests.size)
         assertEquals(setOf("aether.whatsapp", "aether.messenger"), byCategory[ConnectorCategory.COMMUNICATION]?.toSet())
-        assertEquals(setOf("aether.weather", "aether.email", "aether.calendar", "aether.lists", "aether.transit", "aether.translate"), byCategory[ConnectorCategory.ORGANIZATION]?.toSet())
-        assertEquals(setOf("aether.music", "aether.images", "aether.camera", "aether.imagegen", "aether.spotify"), byCategory[ConnectorCategory.MEDIA]?.toSet())
+        assertEquals(setOf("aether.weather", "aether.email", "aether.calendar", "aether.lists", "aether.transit", "aether.translate", "aether.briefing"), byCategory[ConnectorCategory.ORGANIZATION]?.toSet())
+        assertEquals(setOf("aether.music", "aether.images", "aether.camera", "aether.imagegen", "aether.spotify", "aether.lyrics", "aether.gallery", "aether.sleep"), byCategory[ConnectorCategory.MEDIA]?.toSet())
         assertEquals(setOf("aether.lights", "aether.heating"), byCategory[ConnectorCategory.SMART_HOME]?.toSet())
         assertEquals(setOf("aether.apps", "aether.sysmon", "aether.remote"), byCategory[ConnectorCategory.SYSTEM]?.toSet())
     }
@@ -55,8 +55,7 @@ class ConnectorStoreTest {
         val hits = StoreSearch.search("Nachrichten", docs).map { it.id }
         assertEquals(setOf("aether.whatsapp", "aether.messenger"), hits.take(2).toSet())
         assertEquals(listOf("aether.lights"), StoreSearch.search("lampe", docs).map { it.id })
-        assertTrue(StoreSearch.search("Kätzchen fotos", docs).isEmpty() || StoreSearch.search("fotos", docs).first().id == "aether.images")
-        assertEquals("aether.images", StoreSearch.search("fotos", docs).first().id)
+        assertTrue(StoreSearch.search("fotos", docs).take(2).map { it.id }.containsAll(listOf("aether.images", "aether.gallery")))
         assertEquals("aether.heating", StoreSearch.search("Wärme", docs).first().id)
         assertEquals(2, StoreSearch.search("", docs, ConnectorCategory.SMART_HOME).size)
     }

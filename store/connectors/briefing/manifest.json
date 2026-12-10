@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "id": "aether.briefing",
+  "name": "Morgen-Briefing",
+  "version": "1.0.0",
+  "versionCode": 1,
+  "category": "organization",
+  "icon": "today",
+  "author": "Aether Home",
+  "description": "Auf Zuruf oder per Knopf: Wetter, Termine, Wecker und Erinnerungen für heute in einem kurzen Überblick.",
+  "tags": [
+    "briefing",
+    "morgen",
+    "überblick",
+    "tag",
+    "wetter",
+    "termine",
+    "organisation"
+  ],
+  "minAppVersionCode": 131,
+  "permissions": [],
+  "settings": [],
+  "actions": [
+    {
+      "id": "now",
+      "title": "Briefing",
+      "icon": "today",
+      "risk": "low",
+      "utterances": [
+        "[mein|das] (briefing|morgenbriefing|tagesbriefing) [bitte]",
+        "was steht [heute] an",
+        "gib mir [einen] (überblick|ueberblick) [für|fuer] heute"
+      ],
+      "handler": {
+        "type": "builtin",
+        "builtin": "briefing.now"
+      }
+    }
+  ]
+}

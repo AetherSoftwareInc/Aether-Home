@@ -91,23 +91,23 @@ import com.aether.home.ui.theme.AetherColors
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-private enum class SettingsSection(val label: String, val subtitle: String, val icon: ImageVector) {
-    CONTROL("Bedienung", "Umfang, Detailgrad, Automatisierung", Icons.Rounded.Tune),
-    VOICE("Stimme", "Stimmpakete, Tempo, Vorlesen", Icons.Rounded.RecordVoiceOver),
-    ASSISTANT("Wake-Word", "Aktivierungswort & Aussprache", Icons.Rounded.Mic),
-    AI("KI", "Cloud-KI Cloud, lokale KI, Live-Gespräch, Kontext", Icons.Rounded.Psychology),
-    DASHBOARD("Dashboard-Modus", "Dauer-Hören, Autostart, Startbildschirm, Werkzeuge", Icons.Rounded.Dashboard),
-    ALARM("Wecker", "Weckton, sanft lauter, Taschenlampe", Icons.Rounded.Alarm),
-    ROUTINES("Routinen & Briefing", "Gute Nacht, Morgen-Update, Akku-Schutz", Icons.Rounded.Bolt),
-    LINK("Intercom & Aether Fast Drop", "Zweites Gerät im WLAN koppeln", Icons.Rounded.Wifi),
-    SYSTEM("Systemverwaltung", "Privatsphäre, Device Admin, Freigaben", Icons.Rounded.AdminPanelSettings),
-    CONNECTORS("Konnektoren", "Store, Updates, Quellen", Icons.Rounded.Extension),
-    ENERGY("Energie", "Leistung, Ausgewogen, Akku sparen", Icons.Rounded.BatteryChargingFull),
-    SCREENSAVER("Bildschirmschoner", "Karten & Wartezeit", Icons.Rounded.Wallpaper),
-    CONTENT("Standort & Inhalte", "Wetter-Ort, Nachrichten", Icons.Rounded.LocationOn),
-    UPDATES("App-Updates", "Version & Auto-Update", Icons.Rounded.SystemUpdate),
-    PERMISSIONS("Berechtigungen", "Freigaben verwalten", Icons.Rounded.Security),
-    ABOUT("Rechtliches & Info", "Datenschutz, Version", Icons.Rounded.Info),
+private enum class SettingsSection(val label: String, val subtitle: String, val icon: ImageVector, val group: String) {
+    CONTROL("Bedienung", "Umfang, Detailgrad, Automatisierung", Icons.Rounded.Tune, "Allgemein"),
+    CONTENT("Standort & Inhalte", "Wetter-Ort, Nachrichten", Icons.Rounded.LocationOn, "Allgemein"),
+    VOICE("Stimme", "Stimmpakete, Tempo, Vorlesen", Icons.Rounded.RecordVoiceOver, "Assistent"),
+    ASSISTANT("Wake-Word", "Aktivierungswort & Aussprache", Icons.Rounded.Mic, "Assistent"),
+    AI("KI", "Cloud-KI Cloud, lokale KI, Live-Gespräch, Kontext", Icons.Rounded.Psychology, "Assistent"),
+    DASHBOARD("Dashboard-Modus", "Dauer-Hören, Autostart, Startbildschirm, Werkzeuge", Icons.Rounded.Dashboard, "Zuhause"),
+    ALARM("Wecker", "Weckton, sanft lauter, Taschenlampe", Icons.Rounded.Alarm, "Zuhause"),
+    ROUTINES("Routinen & Briefing", "Gute Nacht, Morgen-Update, Akku-Schutz", Icons.Rounded.Bolt, "Zuhause"),
+    SCREENSAVER("Bildschirmschoner", "Karten & Wartezeit", Icons.Rounded.Wallpaper, "Zuhause"),
+    LINK("Intercom & Aether Fast Drop", "Zweites Gerät im WLAN koppeln", Icons.Rounded.Wifi, "Zuhause"),
+    CONNECTORS("Konnektoren", "Store, Updates, Quellen", Icons.Rounded.Extension, "Skills"),
+    SYSTEM("Systemverwaltung", "Privatsphäre, Device Admin, Freigaben", Icons.Rounded.AdminPanelSettings, "System"),
+    ENERGY("Energie", "Leistung, Ausgewogen, Akku sparen", Icons.Rounded.BatteryChargingFull, "System"),
+    PERMISSIONS("Berechtigungen", "Freigaben verwalten", Icons.Rounded.Security, "System"),
+    UPDATES("App-Updates", "Version & Auto-Update", Icons.Rounded.SystemUpdate, "System"),
+    ABOUT("Rechtliches & Info", "Datenschutz, Version", Icons.Rounded.Info, "System"),
 }
 
 /** Einstellungen im Querformat: Navigation links, Inhalt rechts. */
@@ -127,25 +127,35 @@ fun SettingsScreen(onBack: () -> Unit, onOpenLegal: () -> Unit, onOpenStore: () 
                     }
                     Text("Einstellungen", style = MaterialTheme.typography.headlineSmall)
                 }
-                Spacer(Modifier.size(Spacing.m))
-                SettingsSection.entries.forEach { item ->
-                    val selected = !compact && item == section
-                    Row(
-                        Modifier.fillMaxWidth().padding(vertical = 2.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(if (selected) AetherColors.SurfaceHigh else Color.Transparent)
-                            .clickable { section = item; compactDetail = true }
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        com.aether.home.ui.components.IconBadge(item.icon, size = 34.dp, tint = if (selected) AetherColors.Accent else AetherColors.TextDim)
-                        Spacer(Modifier.width(Spacing.m))
-                        Column {
-                            Text(item.label, style = MaterialTheme.typography.titleSmall, color = AetherColors.Text)
-                            Text(item.subtitle, style = MaterialTheme.typography.labelSmall, color = AetherColors.TextDim)
+                Spacer(Modifier.size(Spacing.s))
+                SettingsSection.entries.groupBy { it.group }.forEach { (group, items) ->
+                    Text(
+                        group.uppercase(), style = MaterialTheme.typography.labelSmall, color = AetherColors.TextFaint,
+                        modifier = Modifier.padding(start = 14.dp, top = Spacing.m, bottom = 4.dp),
+                    )
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(AetherColors.Surface).padding(4.dp)) {
+                        items.forEach { item ->
+                            val selected = !compact && item == section
+                            Row(
+                                Modifier.fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(if (selected) AetherColors.AccentDim.copy(alpha = 0.55f) else Color.Transparent)
+                                    .clickable { section = item; compactDetail = true }
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                com.aether.home.ui.components.IconBadge(item.icon, size = 32.dp, tint = if (selected) AetherColors.Accent else AetherColors.TextDim)
+                                Spacer(Modifier.width(Spacing.m))
+                                Column(Modifier.weight(1f)) {
+                                    Text(item.label, style = MaterialTheme.typography.titleSmall, color = if (selected) AetherColors.Accent else AetherColors.Text)
+                                    Text(item.subtitle, style = MaterialTheme.typography.labelSmall, color = AetherColors.TextDim, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                }
+                                if (compact) Text("›", color = AetherColors.TextFaint, style = MaterialTheme.typography.titleLarge)
+                            }
                         }
                     }
                 }
+                Spacer(Modifier.size(Spacing.l))
             }
         }
         val content: @Composable (Modifier) -> Unit = { modifier ->
@@ -158,8 +168,19 @@ fun SettingsScreen(onBack: () -> Unit, onOpenLegal: () -> Unit, onOpenStore: () 
                         if (compact) IconButton(onClick = back) {
                             Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Zurück zu Einstellungen")
                         }
-                        Text(section.label, style = MaterialTheme.typography.headlineMedium)
-                        Text(section.subtitle, style = MaterialTheme.typography.bodyMedium, color = AetherColors.TextDim)
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
+                                .background(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(AetherColors.AccentDim.copy(alpha = 0.7f), AetherColors.Surface)))
+                                .padding(horizontal = Spacing.l, vertical = Spacing.m),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            com.aether.home.ui.components.IconBadge(section.icon, size = 48.dp, tint = AetherColors.Accent)
+                            Spacer(Modifier.width(Spacing.l))
+                            Column {
+                                Text(section.label, style = MaterialTheme.typography.headlineSmall, color = AetherColors.Text)
+                                Text(section.subtitle, style = MaterialTheme.typography.bodyMedium, color = AetherColors.TextDim)
+                            }
+                        }
                         when (section) {
                             SettingsSection.CONTROL -> ControlSection()
                             SettingsSection.CONNECTORS -> ConnectorSection(onOpenStore)
@@ -204,7 +225,7 @@ internal fun rememberSettings(): AppSettings {
 
 @Composable
 internal fun SettingRow(title: String, subtitle: String? = null, trailing: @Composable () -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
             subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = AetherColors.TextDim) }
