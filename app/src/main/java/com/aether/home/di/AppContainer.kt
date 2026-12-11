@@ -129,7 +129,9 @@ class AppContainer(app: Application) {
     // ── 0.8: Cloud-Vision / ML Kit, Bildgenerator ──
     val vision = com.aether.home.media.VisionService(app, cloud, fileShare)
     val imageGen = com.aether.home.connectors.ImageGenBuiltins(app, cloud, fileShare, connectivity)
-    val privateSpotify = com.aether.home.connectors.PrivateSpotify(app, settings)
+    val privateSpotify = com.aether.home.connectors.PrivateSpotify(app, settings) {
+        connectors.get("aether.spotify")?.takeIf { it.state.enabled }?.setting("client_id").orEmpty()
+    }
     val alarmSettings = com.aether.home.household.AlarmSettingsStore(app)
     val gentleAlarm = com.aether.home.household.GentleAlarm(app, alarmSettings, appScope) { playlist ->
         privateSpotify.play(playlist, playlist = true) is com.aether.home.connectors.ActionResult.Done
@@ -143,6 +145,9 @@ class AppContainer(app: Application) {
     /** Fast Drop v2: Handy immer; stationäres Dashboard nur mit installiertem Skill „Fast Drop v2“. */
     fun dropV2Active(): Boolean =
         currentDeviceMode != com.aether.home.core.ai.DeviceMode.STATIONARY || connectors.get(FASTDROP2_ID)?.state?.enabled == true
+    val skills = com.aether.home.connectors.SkillBuiltins(
+        http, { connectors }, { seconds -> wakeWord.recordWav(seconds) },
+    ) { guestMode || settings.current().privacyMode }
     val tools = com.aether.home.connectors.ToolsBuiltins(app, http, cloud, radio, connectivity, privateSpotify) { guestMode }
 
     // ── 0.9: Mini-Memory, Fokus-Modus, NFC, Gastprofil ──
@@ -174,6 +179,7 @@ class AppContainer(app: Application) {
         builtins.vision = vision
         builtins.imageGen = imageGen
         builtins.tools = tools
+        builtins.skills = skills
         link.dropV2Active = { dropV2Active() }
         builtins.home = com.aether.home.connectors.HomeBuiltins(bridge, sleepTimer, link) {
             val (text, card) = proactive.composeBriefing(); proactive.showCard(card); text

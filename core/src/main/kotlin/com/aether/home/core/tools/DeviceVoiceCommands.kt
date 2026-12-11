@@ -44,6 +44,20 @@ object DeviceVoiceCommands {
 
     fun takesHatPhoto(command: String): Boolean = hatPhoto.matches(command)
 
+    private val spotifyConnect = Regex(
+        "(?:bitte )?(?:(?:verbind(?:e)?|koppl?(?:e)?|verknuepf(?:e)?) (?:dich )?(?:mit )?(?:mein(?:em)? )?spotify(?: konto| account)?(?: (?:mit dir|verbinden))?|" +
+            "(?:mein )?spotify(?: konto| account)? (?:verbinden|koppeln|verknuepfen|anmelden)|" +
+            "(?:melde|meld) (?:mich|dich) bei spotify an|bei spotify anmelden)(?: bitte)?",
+    )
+    private val spotifyDisconnect = Regex(
+        "(?:bitte )?(?:(?:trenn(?:e)?) (?:mein )?spotify|(?:mein )?spotify (?:trennen|abmelden)|(?:melde|meld) (?:mich|dich) bei spotify ab)(?: bitte)?",
+    )
+
+    /** „Verbinde mein Spotify“, „Spotify verbinden“, „Melde dich bei Spotify an“. */
+    fun connectsSpotify(command: String): Boolean = spotifyConnect.matches(command)
+
+    fun disconnectsSpotify(command: String): Boolean = spotifyDisconnect.matches(command)
+
     fun normalize(input: String, wakeWord: String): String =
         StoreSearch.fold(input).removePrefix(StoreSearch.fold(wakeWord) + " ")
 }

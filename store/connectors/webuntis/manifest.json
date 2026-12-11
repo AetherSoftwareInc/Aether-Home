@@ -1,0 +1,114 @@
+{
+  "schemaVersion": 1,
+  "id": "aether.webuntis",
+  "name": "WebUntis",
+  "version": "1.0.0",
+  "versionCode": 1,
+  "category": "organization",
+  "icon": "schedule",
+  "author": "Aether Home",
+  "description": "Dein Stundenplan aus WebUntis per Sprache: „Wie ist mein Stundenplan morgen?“, „Was brauche ich morgen für die Schule?“. Du meldest dich einmal mit deinem WebUntis-Konto an; Passwort bleibt verschlüsselt auf dem Gerät. Abgerufen wird nur auf Anfrage.",
+  "tags": [
+    "schule",
+    "stundenplan",
+    "webuntis",
+    "untis",
+    "unterricht",
+    "vertretung",
+    "ausfall",
+    "schulsachen"
+  ],
+  "minAppVersionCode": 240,
+  "network": {
+    "allowUserHost": true
+  },
+  "settings": [
+    {
+      "key": "server",
+      "label": "WebUntis-Adresse",
+      "type": "url",
+      "required": true,
+      "description": "Am einfachsten die Adresse aus dem Browser kopieren, wenn du in WebUntis angemeldet bist, z. B. https://nessa.webuntis.com/WebUntis/?school=…"
+    },
+    {
+      "key": "school",
+      "label": "Schulname in WebUntis",
+      "type": "text",
+      "description": "Nur nötig, wenn die Adresse oben kein „school=…“ enthält."
+    },
+    {
+      "key": "username",
+      "label": "Benutzername",
+      "type": "text",
+      "required": true
+    },
+    {
+      "key": "password",
+      "label": "Passwort",
+      "type": "secret",
+      "required": true,
+      "description": "Wird verschlüsselt auf diesem Gerät gespeichert und nur an deine WebUntis-Adresse geschickt."
+    },
+    {
+      "key": "materials",
+      "label": "Was brauche ich für welches Fach?",
+      "type": "text",
+      "description": "Eine Zeile pro Fach, z. B. „Mathe: Taschenrechner, Geodreieck“ und „Sport: Sportsachen“."
+    }
+  ],
+  "actions": [
+    {
+      "id": "timetable",
+      "title": "Stundenplan ansagen",
+      "icon": "schedule",
+      "risk": "low",
+      "utterances": [
+        "stundenplan [für] [heute|morgen|übermorgen]",
+        "[wie ist|was ist|zeig|zeige|sag] [mir] [mein|meinen|der] stundenplan [für] [heute|morgen|übermorgen]",
+        "[wie ist|was ist|zeig|zeige|sag] [mir] [mein|meinen|der] stundenplan (am|für) {day}",
+        "was (habe|hab) ich (heute|morgen|übermorgen) [in der schule|für fächer|für stunden]",
+        "was (habe|hab) ich am {day} [in der schule|für fächer|für stunden]",
+        "wann (fängt|beginnt) [die] schule (heute|morgen|übermorgen) [an]",
+        "(fällt|fallen) (heute|morgen|übermorgen) [eine|irgendwelche] (stunde|stunden|unterricht) aus"
+      ],
+      "params": [
+        {
+          "name": "day",
+          "label": "Tag",
+          "type": "text"
+        }
+      ],
+      "handler": {
+        "type": "builtin",
+        "builtin": "school.timetable"
+      }
+    },
+    {
+      "id": "materials",
+      "title": "Schulsachen ansagen",
+      "icon": "checklist",
+      "risk": "low",
+      "utterances": [
+        "was (brauche|brauch) ich (heute|morgen|übermorgen) [für die schule]",
+        "was (brauche|brauch) ich am {day} [für die schule]",
+        "was muss ich (heute|morgen|übermorgen) [für die schule] (einpacken|mitnehmen)",
+        "was muss in (meinen|den|meine|die) (ranzen|schulranzen|rucksack|schultasche) [für] [heute|morgen|übermorgen]",
+        "(welche|was für) schulsachen (brauche|brauch) ich [heute|morgen|übermorgen]"
+      ],
+      "params": [
+        {
+          "name": "day",
+          "label": "Tag",
+          "type": "text"
+        }
+      ],
+      "handler": {
+        "type": "builtin",
+        "builtin": "school.materials"
+      }
+    }
+  ],
+  "changelog": [
+    "1.0.0: Erste Version – Stundenplan und Schulsachen per Sprache"
+  ]
+}

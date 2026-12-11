@@ -142,7 +142,7 @@
 
         <activity-alias
             android:name=".SpotifyCallback"
-            android:enabled="${privateSpotify}"
+            android:enabled="true"
             android:exported="true"
             android:targetActivity=".MainActivity">
             <intent-filter>

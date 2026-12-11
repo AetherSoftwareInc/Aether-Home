@@ -32,10 +32,10 @@ class ConnectorStoreTest {
 
     @Test fun exactlyTheTenStartConnectorsInTheRightCategories() {
         val byCategory = manifests.groupBy({ it.categoryEnum }, { it.id })
-        assertEquals(23, manifests.size)
+        assertEquals(25, manifests.size)
         assertEquals(setOf("aether.whatsapp", "aether.messenger", "aether.fastdrop2"), byCategory[ConnectorCategory.COMMUNICATION]?.toSet())
-        assertEquals(setOf("aether.weather", "aether.email", "aether.calendar", "aether.lists", "aether.transit", "aether.translate", "aether.briefing"), byCategory[ConnectorCategory.ORGANIZATION]?.toSet())
-        assertEquals(setOf("aether.music", "aether.images", "aether.camera", "aether.imagegen", "aether.spotify", "aether.lyrics", "aether.gallery", "aether.sleep"), byCategory[ConnectorCategory.MEDIA]?.toSet())
+        assertEquals(setOf("aether.weather", "aether.email", "aether.calendar", "aether.lists", "aether.transit", "aether.translate", "aether.briefing", "aether.webuntis"), byCategory[ConnectorCategory.ORGANIZATION]?.toSet())
+        assertEquals(setOf("aether.music", "aether.images", "aether.camera", "aether.imagegen", "aether.spotify", "aether.lyrics", "aether.gallery", "aether.sleep", "aether.songid"), byCategory[ConnectorCategory.MEDIA]?.toSet())
         assertEquals(setOf("aether.lights", "aether.heating"), byCategory[ConnectorCategory.SMART_HOME]?.toSet())
         assertEquals(setOf("aether.apps", "aether.sysmon", "aether.remote"), byCategory[ConnectorCategory.SYSTEM]?.toSet())
     }
@@ -78,6 +78,14 @@ class ConnectorStoreTest {
         check("Zeig mir Fotos von Katzen", "aether.images", "search", "query" to "Katzen")
         check("Wie ist das Wetter?", "aether.weather", "current")
         check("Wetter in Hamburg", "aether.weather", "place", "place" to "Hamburg")
+        check("Wie ist mein Stundenplan morgen?", "aether.webuntis", "timetable")
+        check("Stundenplan", "aether.webuntis", "timetable")
+        check("Was habe ich morgen in der Schule", "aether.webuntis", "timetable")
+        check("Was brauche ich morgen für die Schule?", "aether.webuntis", "materials")
+        check("Was muss in meinen Ranzen für morgen", "aether.webuntis", "materials")
+        check("Erkenne dieses Lied", "aether.songid", "recognize")
+        check("Shazam das", "aether.songid", "recognize")
+        check("Verbinde mein Spotify", "aether.spotify", "connect")
         check("nächster Titel", "aether.music", "next")
         check("öffne WhatsApp", "aether.whatsapp", "open")
         check("starte YouTube im Fenster", "aether.apps", "launch_floating", "app" to "YouTube")

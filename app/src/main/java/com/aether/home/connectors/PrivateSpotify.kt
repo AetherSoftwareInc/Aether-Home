@@ -32,7 +32,12 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /** Spotify Web API für lokal provisionierte Geräte. Die OAuth-Freigabe bleibt im App-Speicher. */
-class PrivateSpotify(private val context: Context, private val settings: SettingsRepository) {
+class PrivateSpotify(
+    private val context: Context,
+    private val settings: SettingsRepository,
+    /** Client-ID aus dem Spotify-Skill (eigene Spotify-Developer-App). Leer = nicht eingerichtet. */
+    private val skillClientId: () -> String = { "" },
+) {
     private val lock = Mutex()
     private val clientFile = File(context.noBackupFilesDir, "spotify-client-id")
     private val tokenFile = AtomicFile(File(context.noBackupFilesDir, "spotify-token"))
@@ -46,10 +51,21 @@ class PrivateSpotify(private val context: Context, private val settings: Setting
     private data class Hit(val type: String, val uri: String, val title: String)
     private class SpotifyFailure(message: String) : IOException(message)
 
-    val enabled: Boolean get() = BuildConfig.PRIVATE_SPOTIFY && clientFile.isFile
+    /** Eingerichtet: Client-ID im Spotify-Skill eingetragen (oder alte private Datei auf dem A13). */
+    val enabled: Boolean get() = configuredClientId() != null
 
-    private fun clientId(): String = clientFile.readText().trim().takeIf { it.matches(Regex("[a-f0-9]{32}")) }
-        ?: throw SpotifyFailure("Die Spotify-Verbindung ist auf diesem Gerät nicht eingerichtet.")
+    /** Mit Client-ID und gespeicherter Freigabe. */
+    val connected: Boolean get() = enabled && tokenFile.baseFile.isFile
+
+    private fun configuredClientId(): String? {
+        val valid = Regex("[a-f0-9]{32}")
+        skillClientId().trim().lowercase().takeIf { it.matches(valid) }?.let { return it }
+        if (!BuildConfig.PRIVATE_SPOTIFY || !clientFile.isFile) return null
+        return runCatching { clientFile.readText().trim() }.getOrNull()?.takeIf { it.matches(valid) }
+    }
+
+    private fun clientId(): String = configuredClientId()
+        ?: throw SpotifyFailure(SETUP_HINT)
 
     suspend fun beginConnection(): String = operation {
         val request = Pending(randomString(), randomString(), SystemClock.elapsedRealtime() + 300_000)
@@ -299,8 +315,10 @@ class PrivateSpotify(private val context: Context, private val settings: Setting
     private fun JSONArray?.objects(): List<JSONObject> = if (this == null) emptyList()
         else (0 until length()).mapNotNull(::optJSONObject)
 
-    private companion object {
+    companion object {
         const val REDIRECT = "aetherhome-spotify://callback"
-        const val KEY_ALIAS = "aether.spotify.refresh"
+        const val SETUP_HINT = "Trag zuerst im Skill „Spotify & Webradio“ die Client-ID deiner Spotify-Developer-App ein. " +
+            "Als Redirect-URI muss dort $REDIRECT stehen. Danach sag „Verbinde mein Spotify“."
+        private const val KEY_ALIAS = "aether.spotify.refresh"
     }
 }

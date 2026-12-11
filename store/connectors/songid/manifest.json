@@ -1,0 +1,58 @@
+{
+  "schemaVersion": 1,
+  "id": "aether.songid",
+  "name": "Musikerkennung",
+  "version": "1.0.0",
+  "versionCode": 1,
+  "category": "media",
+  "icon": "music",
+  "author": "Aether Home",
+  "description": "Erkennt Lieder übers Mikrofon, auch von einem anderen Gerät: „Erkenne dieses Lied“, „Was läuft da gerade?“. Aether hört nur auf Anfrage etwa 8 Sekunden zu und schickt die Aufnahme an AudD. Dafür brauchst du einen eigenen, kostenlosen AudD-Schlüssel von dashboard.audd.io.",
+  "tags": [
+    "shazam",
+    "lied erkennen",
+    "musik erkennen",
+    "song",
+    "titel",
+    "was läuft",
+    "audd",
+    "medien"
+  ],
+  "minAppVersionCode": 240,
+  "permissions": [],
+  "network": {
+    "allowedHosts": [
+      "api.audd.io"
+    ]
+  },
+  "settings": [
+    {
+      "key": "api_token",
+      "label": "AudD-Schlüssel (API-Token)",
+      "type": "secret",
+      "required": true,
+      "description": "Kostenlos auf dashboard.audd.io anlegen und hier einfügen. Wird verschlüsselt auf dem Gerät gespeichert."
+    }
+  ],
+  "actions": [
+    {
+      "id": "recognize",
+      "title": "Lied erkennen",
+      "icon": "music",
+      "risk": "low",
+      "utterances": [
+        "(erkenne|erkenn) [mal] (dieses|das|den|diesen) (lied|song|titel|stück|musik) [hier]",
+        "(welches lied|welcher song) ist das",
+        "wie heißt (dieses|das) lied [hier]",
+        "shazam [das|mal]"
+      ],
+      "handler": {
+        "type": "builtin",
+        "builtin": "music.recognize"
+      }
+    }
+  ],
+  "changelog": [
+    "1.0.0: Erste Version – Liederkennung über AudD mit eigenem Schlüssel"
+  ]
+}

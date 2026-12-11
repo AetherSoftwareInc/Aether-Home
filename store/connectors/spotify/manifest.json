@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "id": "aether.spotify",
   "name": "Spotify & Webradio",
-  "version": "1.1.1",
-  "versionCode": 3,
+  "version": "1.2.0",
+  "versionCode": 4,
   "category": "media",
   "icon": "queue_music",
   "author": "Aether Home",
-  "description": "Spielt Musik, Künstler und Playlists auf Spotify („Spiele Queen“, „Spiele die Playlist Chill“) und setzt mit nur „Spotify“ das zuletzt Gehörte fort – mit Ansage, was läuft. Dazu Wiedergabe-Steuerung, Lieblings-Playlist und eigener Webradio-Stream.",
+  "description": "Spielt Musik, Künstler und Playlists auf Spotify („Spiele Queen“, „Spiele die Playlist Chill“) und setzt mit nur „Spotify“ das zuletzt Gehörte fort – mit Ansage, was läuft. Dazu Wiedergabe-Steuerung, Lieblings-Playlist und eigener Webradio-Stream. Mit eigener Spotify-Developer-App: Client-ID eintragen und „Verbinde mein Spotify“ sagen, dann spielt Aether gezielt Titel und Playlists aus deinem Konto.",
   "tags": [
     "spotify",
     "playlist",
@@ -27,6 +27,13 @@
     }
   ],
   "settings": [
+    {
+      "key": "client_id",
+      "label": "Client-ID deiner Spotify-Developer-App",
+      "type": "text",
+      "default": "",
+      "description": "Auf developer.spotify.com eine App anlegen, als Redirect-URI aetherhome-spotify://callback eintragen, „Web API“ ankreuzen und die Client-ID hier einfügen. Danach „Verbinde mein Spotify“ sagen. Spotify verlangt dafür Premium."
+    },
     {
       "key": "playlist",
       "label": "Lieblings-Playlist",
@@ -51,6 +58,20 @@
     }
   ],
   "actions": [
+    {
+      "id": "connect",
+      "title": "Spotify-Konto verbinden",
+      "icon": "music",
+      "risk": "low",
+      "utterances": [
+        "(verbinde|verbind) [dich mit] (mein|meinem) spotify [konto|account]",
+        "spotify (verbinden|koppeln|anmelden)"
+      ],
+      "handler": {
+        "type": "builtin",
+        "builtin": "spotify.connect"
+      }
+    },
     {
       "id": "playlist",
       "title": "Playlist starten",
@@ -184,6 +205,7 @@
     }
   ],
   "changelog": [
+    "1.2.0: Eigenes Spotify-Konto über eigene Developer-App verbinden („Verbinde mein Spotify“).",
     "1.1.1: Titelsuche mit „das Lied“, „den Song“ oder „das Album“.",
     "1.1.0: „Spiele …“ und „Spiele die Playlist …“ auf Spotify, „Spotify“ setzt das zuletzt Gehörte fort und sagt an, was läuft",
     "1.0.0: Erste Version – Playlist, Wiedergabe-Steuerung, eigener Webradio-Stream"

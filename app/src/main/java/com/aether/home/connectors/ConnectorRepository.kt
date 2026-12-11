@@ -58,9 +58,11 @@ private data class StateFile(val version: Int = 1, val connectors: Map<String, C
 data class InstalledConnector(val manifest: ConnectorManifest, val state: ConnectorState) {
     val id get() = manifest.id
     /** Wert einer Einstellung (gespeichert oder Standard aus dem Manifest). */
-    fun setting(key: String): String = state.settings[key] ?: manifest.settings.firstOrNull { it.key == key }?.default.orEmpty()
+    fun setting(key: String): String = state.settings[key]?.let(com.aether.home.system.SecretBox::open)
+        ?: manifest.settings.firstOrNull { it.key == key }?.default.orEmpty()
     fun settingValues(): Map<String, String> =
-        manifest.settings.associate { "setting.${it.key}" to setting(it.key) } + state.settings.mapKeys { "setting.${it.key}" }
+        manifest.settings.associate { "setting.${it.key}" to setting(it.key) } +
+            state.settings.mapValues { com.aether.home.system.SecretBox.open(it.value) }.mapKeys { "setting.${it.key}" }
     fun missingRequiredSettings() = manifest.settings.filter { it.required && setting(it.key).isBlank() }
 }
 
@@ -384,7 +386,12 @@ class ConnectorRepository(
 
     suspend fun setEnabled(id: String, enabled: Boolean) = updateState(id) { it.copy(enabled = enabled) }
 
-    suspend fun setSetting(id: String, key: String, value: String) = updateState(id) { it.copy(settings = it.settings + (key to value)) }
+    /** Geheime Einstellungen (Passwörter, API-Schlüssel) werden verschlüsselt gespeichert. */
+    suspend fun setSetting(id: String, key: String, value: String) {
+        val secret = get(id)?.manifest?.settings?.firstOrNull { it.key == key }?.type == com.aether.home.core.connectors.SettingType.SECRET
+        val stored = if (secret) com.aether.home.system.SecretBox.seal(value) else value
+        updateState(id) { it.copy(settings = it.settings + (key to stored)) }
+    }
 
     suspend fun markActionsSeen(id: String) = updateState(id) { it.copy(newActions = emptySet()) }
 

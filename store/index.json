@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generated": "2026-12-10",
+  "generated": "2026-12-11",
   "connectors": [
     {
       "id": "aether.apps",
@@ -508,12 +508,37 @@
       ]
     },
     {
+      "id": "aether.songid",
+      "name": "Musikerkennung",
+      "version": "1.0.0",
+      "versionCode": 1,
+      "category": "media",
+      "description": "Erkennt Lieder übers Mikrofon, auch von einem anderen Gerät: „Erkenne dieses Lied“, „Was läuft da gerade?“. Aether hört nur auf Anfrage etwa 8 Sekunden zu und schickt die Aufnahme an AudD. Dafür brauchst du einen eigenen, kostenlosen AudD-Schlüssel von dashboard.audd.io.",
+      "icon": "music",
+      "tags": [
+        "shazam",
+        "lied erkennen",
+        "musik erkennen",
+        "song",
+        "titel",
+        "was läuft",
+        "audd",
+        "medien"
+      ],
+      "manifest": "connectors/songid/manifest.json",
+      "sha256": "19ad2cf41e7ffc9fc13cb22d343ce205bfddca79aa3c4eb22797803362a80ca9",
+      "minAppVersionCode": 240,
+      "actions": [
+        "Lied erkennen"
+      ]
+    },
+    {
       "id": "aether.spotify",
       "name": "Spotify & Webradio",
-      "version": "1.1.1",
-      "versionCode": 3,
+      "version": "1.2.0",
+      "versionCode": 4,
       "category": "media",
-      "description": "Spielt Musik, Künstler und Playlists auf Spotify („Spiele Queen“, „Spiele die Playlist Chill“) und setzt mit nur „Spotify“ das zuletzt Gehörte fort – mit Ansage, was läuft. Dazu Wiedergabe-Steuerung, Lieblings-Playlist und eigener Webradio-Stream.",
+      "description": "Spielt Musik, Künstler und Playlists auf Spotify („Spiele Queen“, „Spiele die Playlist Chill“) und setzt mit nur „Spotify“ das zuletzt Gehörte fort – mit Ansage, was läuft. Dazu Wiedergabe-Steuerung, Lieblings-Playlist und eigener Webradio-Stream. Mit eigener Spotify-Developer-App: Client-ID eintragen und „Verbinde mein Spotify“ sagen, dann spielt Aether gezielt Titel und Playlists aus deinem Konto.",
       "icon": "queue_music",
       "tags": [
         "spotify",
@@ -528,9 +553,10 @@
         "medien"
       ],
       "manifest": "connectors/spotify/manifest.json",
-      "sha256": "600c2a237853fe14b96b98a60bf574a5799fc9836f3a6a026d365ad4d47c4c91",
+      "sha256": "e803ea76de2a3a540e3ac7ccffcbaf3797880abe3b1af7b56ccdbbac59091196",
       "minAppVersionCode": 123,
       "actions": [
+        "Spotify-Konto verbinden",
         "Playlist starten",
         "Spotify fortsetzen",
         "Playlist suchen & abspielen",
@@ -658,6 +684,32 @@
         "Aktuelles Wetter",
         "Vorhersage",
         "Wetter an einem Ort"
+      ]
+    },
+    {
+      "id": "aether.webuntis",
+      "name": "WebUntis",
+      "version": "1.0.0",
+      "versionCode": 1,
+      "category": "organization",
+      "description": "Dein Stundenplan aus WebUntis per Sprache: „Wie ist mein Stundenplan morgen?“, „Was brauche ich morgen für die Schule?“. Du meldest dich einmal mit deinem WebUntis-Konto an; Passwort bleibt verschlüsselt auf dem Gerät. Abgerufen wird nur auf Anfrage.",
+      "icon": "schedule",
+      "tags": [
+        "schule",
+        "stundenplan",
+        "webuntis",
+        "untis",
+        "unterricht",
+        "vertretung",
+        "ausfall",
+        "schulsachen"
+      ],
+      "manifest": "connectors/webuntis/manifest.json",
+      "sha256": "13d37d684bffa2ba17ee7c624b53e77dea4c81880f72c999c6bb2b407030f378",
+      "minAppVersionCode": 240,
+      "actions": [
+        "Stundenplan ansagen",
+        "Schulsachen ansagen"
       ]
     },
     {

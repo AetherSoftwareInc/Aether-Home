@@ -189,8 +189,20 @@ class WakeWordController(
      * eines eigenen Aktivierungswort-Modells). Datei bleibt auf dem Gerät: files/kws_train/.
      * Gibt die Datei zurück oder null (keine Berechtigung / Mikro belegt).
      */
-    @android.annotation.SuppressLint("MissingPermission")
     suspend fun recordTrainingClip(seconds: Int, label: String): java.io.File? {
+        val wav = recordWav(seconds) ?: return null
+        return withContext(Dispatchers.IO) {
+            val dir = java.io.File(context.filesDir, "kws_train").apply { mkdirs() }
+            java.io.File(dir, "${label}_${System.currentTimeMillis()}.wav").also { it.writeBytes(wav) }
+        }
+    }
+
+    /**
+     * Nimmt [seconds] Sekunden vom Mikro als WAV (16 kHz, mono) NUR im Speicher auf, z. B. für die Musikerkennung.
+     * Pausiert dafür die Wake-Word-Schleife. null = Privatsphäre, keine Freigabe oder Mikro belegt.
+     */
+    @android.annotation.SuppressLint("MissingPermission")
+    suspend fun recordWav(seconds: Int): ByteArray? {
         if (privacy || !hasMicPermission()) return null
         paused.value = true
         try {
@@ -203,24 +215,22 @@ class WakeWordController(
                 }.getOrNull() ?: return@withContext null
                 if (rec.state != android.media.AudioRecord.STATE_INITIALIZED) { rec.release(); return@withContext null }
                 val pcm = ShortArray(sr * seconds)
+                var off = 0
                 try {
                     rec.startRecording()
-                    var off = 0
                     while (off < pcm.size && currentCoroutineContext().isActive) {
                         val n = rec.read(pcm, off, minOf(1600, pcm.size - off))
                         if (n < 0) break
                         off += n
                     }
                 } finally { runCatching { rec.stop() }; rec.release() }
-                val dir = java.io.File(context.filesDir, "kws_train").apply { mkdirs() }
-                val file = java.io.File(dir, "${label}_${System.currentTimeMillis()}.wav")
-                val bb = java.nio.ByteBuffer.allocate(44 + pcm.size * 2).order(java.nio.ByteOrder.LITTLE_ENDIAN)
-                bb.put("RIFF".toByteArray()); bb.putInt(36 + pcm.size * 2); bb.put("WAVEfmt ".toByteArray())
+                if (off == 0) return@withContext null
+                val bb = java.nio.ByteBuffer.allocate(44 + off * 2).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                bb.put("RIFF".toByteArray()); bb.putInt(36 + off * 2); bb.put("WAVEfmt ".toByteArray())
                 bb.putInt(16); bb.putShort(1); bb.putShort(1); bb.putInt(sr); bb.putInt(sr * 2); bb.putShort(2); bb.putShort(16)
-                bb.put("data".toByteArray()); bb.putInt(pcm.size * 2)
-                pcm.forEach { bb.putShort(it) }
-                file.writeBytes(bb.array())
-                file
+                bb.put("data".toByteArray()); bb.putInt(off * 2)
+                for (i in 0 until off) bb.putShort(pcm[i])
+                bb.array()
             }
         } finally {
             paused.value = false

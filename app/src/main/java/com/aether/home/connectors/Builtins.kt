@@ -50,6 +50,8 @@ class Builtins(
     @Volatile var imageGen: ImageGenBuiltins? = null
     @Volatile var tools: ToolsBuiltins? = null
     @Volatile var home: HomeBuiltins? = null
+    /** Seit 0.9.40: WebUntis und Musikerkennung – vom AppContainer gesetzt. */
+    @Volatile var skills: SkillBuiltins? = null
 
     /** Liefert das „aktuelle“ Bild (zuletzt erzeugt/geteilt/empfangen oder neuestes Foto). */
     @Volatile var latestImage: (suspend () -> android.graphics.Bitmap?)? = null
@@ -64,7 +66,7 @@ class Builtins(
             "apps.launch", "apps.return_home",
             "presence.set", "presence.sleep",
             "camera.describe", "camera.read", "camera.photo",
-        ) + ExtraBuiltins.SUPPORTED + ImageGenBuiltins.SUPPORTED + ToolsBuiltins.SUPPORTED + HomeBuiltins.SUPPORTED
+        ) + ExtraBuiltins.SUPPORTED + ImageGenBuiltins.SUPPORTED + ToolsBuiltins.SUPPORTED + HomeBuiltins.SUPPORTED + SkillBuiltins.SUPPORTED
         private val DAY = DateTimeFormatter.ofPattern("EEEE, d. MMMM", Locale.GERMAN)
         private val TIME = DateTimeFormatter.ofPattern("HH:mm", Locale.GERMAN)
     }
@@ -95,7 +97,7 @@ class Builtins(
         "camera.describe" -> if (vision != null) cameraVision(call, VisionMode.DESCRIBE) else cameraDescribe(call)
         "camera.read" -> if (vision != null) cameraVision(call, VisionMode.READ) else cameraRead(call)
         "camera.photo" -> cameraPhoto(call)
-        else -> extra?.run(name, call) ?: imageGen?.run(name, call) ?: tools?.run(name, call) ?: home?.run(name, call) ?: ActionResult.Failed("Die Fähigkeit „$name“ benötigt ein App-Update.")
+        else -> extra?.run(name, call) ?: imageGen?.run(name, call) ?: tools?.run(name, call) ?: home?.run(name, call) ?: skills?.run(name, call) ?: ActionResult.Failed("Die Fähigkeit „$name“ benötigt ein App-Update.")
     }
 
     /** Foto für „Mach ein Foto und schick es an …“ (Kamera kurz von der Anwesenheitserkennung ausleihen). */

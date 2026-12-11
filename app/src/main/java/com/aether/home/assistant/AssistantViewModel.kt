@@ -325,7 +325,7 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
             return false
         }
         if (com.aether.home.core.media.NowPlayingQuestion.asksToRecognize(clean, wakeWord)) {
-            reply("Die Musikerkennung per Mikrofon ist noch nicht eingerichtet, es fehlt ein Erkennungsdienst. Frag mich stattdessen, was gerade läuft, wenn die Musik auf diesem Gerät spielt.")
+            recognizeSong()
             return false
         }
         if (DeviceVoiceCommands.checksForUpdates(command)) {
@@ -355,7 +355,9 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
             return false
         }
         if (com.aether.home.core.media.NowPlayingQuestion.matches(clean, c.wakeWord.profile.value.wakeWord)) {
-            reply(currentTrack())
+            // Erst den Titel vom Gerät/Radio, nur ohne Treffer kurz übers Mikrofon (wenn der Skill eingerichtet ist).
+            val track = currentTrack()
+            if (track == NO_TRACK && c.skills.songIdReady()) recognizeSong() else reply(track)
             return false
         }
         com.aether.home.core.tools.TableGames.reply(clean)?.let {
@@ -409,11 +411,20 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
         if (confirmWords.any { clean.equals(it, ignoreCase = true) } && _pending.value != null) {
             confirmPending(); return false
         }
-        if (!c.guestMode && c.privateSpotify.enabled) {
-            when (clean.trimEnd('.', '!', '?').lowercase(java.util.Locale.GERMAN)) {
-                "spotify verbinden" -> { reply(c.privateSpotify.beginConnection()); return false }
-                "spotify trennen" -> { reply(c.privateSpotify.disconnect()); return false }
-            }
+        val spotifyCommand = DeviceVoiceCommands.normalize(clean.trimEnd('.', '!', '?'), wakeWord)
+        if (DeviceVoiceCommands.connectsSpotify(spotifyCommand)) {
+            reply(
+                when {
+                    c.guestMode -> "Im Gastprofil kann ich kein Spotify-Konto verbinden."
+                    !c.privateSpotify.enabled -> com.aether.home.connectors.PrivateSpotify.SETUP_HINT
+                    else -> c.privateSpotify.beginConnection()
+                },
+            )
+            return false
+        }
+        if (DeviceVoiceCommands.disconnectsSpotify(spotifyCommand)) {
+            reply(if (c.privateSpotify.enabled) c.privateSpotify.disconnect() else "Es ist kein Spotify-Konto verbunden.")
+            return false
         }
         if (handleConnectorCommand(resolved)) return false
         if (offerSkill(resolved)) return false
@@ -785,7 +796,17 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
         if (!c.nowPlaying.hasAccess() && c.media.isMusicActive()) {
             return "Für den Liedtitel brauche ich den Zugriff „Läuft gerade“. Den kannst du in den Android-Einstellungen freigeben."
         }
-        return "Ich finde gerade keinen laufenden Titel."
+        return NO_TRACK
+    }
+
+    /** Musikerkennung: kurz ansagen, dann etwa 8 s zuhören (Sprachausgabe ist dabei still). */
+    private suspend fun recognizeSong() {
+        if (c.skills.songIdReady()) {
+            append(ChatMessage.Role.NOTICE, "Ich höre kurz zu …")
+            c.voice.stop()
+        }
+        _status.value = AssistantStatus.LISTENING
+        reply(c.appScope.async { c.skills.recognize() }.await())
     }
 
     private suspend fun reply(text: String, speak: Boolean = true) {
@@ -1136,6 +1157,7 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
         private const val MAX_HISTORY = 60
         private const val HOLD = "assistant"
         private const val MIN_CONFIDENCE = 0.3
+        private const val NO_TRACK = "Ich finde gerade keinen laufenden Titel."
         /** Für das Zerlegen von Mehrfachbefehlen zählen nur sichere Konnektor-Treffer. */
         private const val SPLIT_CONFIDENCE = 0.7
         /** Anschlussfragen beziehen sich nur auf Anfragen der letzten 5 Minuten. */

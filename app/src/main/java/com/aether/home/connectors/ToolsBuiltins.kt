@@ -52,7 +52,7 @@ class ToolsBuiltins(
     private val guestMode: () -> Boolean,
 ) {
     companion object {
-        val SUPPORTED = setOf("remote.wake", "remote.webhook", "remote.ssh", "spotify.playlist", "spotify.play", "media.play_search", "radio.stream", "translate.text")
+        val SUPPORTED = setOf("remote.wake", "remote.webhook", "remote.ssh", "spotify.playlist", "spotify.play", "media.play_search", "radio.stream", "translate.text", "spotify.connect")
         private const val TAG = "AetherTools"
     }
 
@@ -68,6 +68,13 @@ class ToolsBuiltins(
         "media.play_search" -> playSearch(call)
         "radio.stream" -> stream(call)
         "translate.text" -> translate(call)
+        "spotify.connect" -> ActionResult.Done(
+            when {
+                guestMode() -> "Im Gastprofil kann ich kein Spotify-Konto verbinden."
+                !privateSpotify.enabled -> PrivateSpotify.SETUP_HINT
+                else -> privateSpotify.beginConnection()
+            },
+        )
         else -> null
     }
 
@@ -247,7 +254,7 @@ class ToolsBuiltins(
     private suspend fun spotifyPlay(query: String, playlist: Boolean): ActionResult {
         if (!installed(Spotify.PACKAGE)) return ActionResult.Failed("Spotify ist nicht installiert.")
         val q = query.trim().trimEnd('.', '!', '?')
-        if (q.isNotEmpty() && !guestMode() && privateSpotify.enabled) {
+        if (q.isNotEmpty() && !guestMode() && privateSpotify.connected) {
             return privateSpotify.play(q, playlist)
         }
         val extras = android.os.Bundle().apply {
