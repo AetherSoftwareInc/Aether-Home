@@ -134,10 +134,24 @@ class MediaControl(context: Context) {
         }
         if (audio.isVolumeFixed) return false
         return try {
-            val count = if (dir == AudioManager.ADJUST_RAISE || dir == AudioManager.ADJUST_LOWER) steps.coerceIn(1, 10) else 1
-            repeat(count) { index ->
-                val flags = if (index == count - 1) AudioManager.FLAG_SHOW_UI else 0
-                audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, dir, flags)
+            if (dir != AudioManager.ADJUST_RAISE && dir != AudioManager.ADJUST_LOWER) {
+                audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, dir, AudioManager.FLAG_SHOW_UI)
+                return true
+            }
+            val stream = AudioManager.STREAM_MUSIC
+            val up = dir == AudioManager.ADJUST_RAISE
+            if (up && audio.isStreamMute(stream)) audio.adjustStreamVolume(stream, AudioManager.ADJUST_UNMUTE, 0)
+            // Ein Sprung auf die Zielstufe statt vieler Einzelschritte: kein Stottern, auch über Bluetooth.
+            // Feine Stufen (z. B. 150 bei Samsung/Bluetooth) werden auf die übliche 15er-Skala umgerechnet.
+            val max = audio.getStreamMaxVolume(stream)
+            val current = audio.getStreamVolume(stream)
+            val target = com.aether.home.core.media.VolumeMath.stepTarget(
+                current, max, com.aether.home.core.media.VolumeMath.scaledSteps(steps.coerceIn(1, 10), max), up,
+            )
+            if (target != current) audio.setStreamVolume(stream, target, AudioManager.FLAG_SHOW_UI)
+            // Gehörschutz-Grenze (Kopfhörer): setStreamVolume wird dann still ignoriert, adjust zeigt die Android-Warnung.
+            if (up && target > current && audio.getStreamVolume(stream) <= current) {
+                audio.adjustStreamVolume(stream, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI)
             }
             true
         } catch (_: SecurityException) {

@@ -18,7 +18,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlin.math.pow
 import kotlin.math.roundToInt
 
 /** Wie der Wecker klingelt. Lokal gespeichert (SharedPreferences), bleibt bei Updates erhalten. */
@@ -138,11 +137,18 @@ class GentleAlarm(
             val endAt = start + if (preview) previewSeconds * 1000L else s.maxRingMinutes * 60_000L
             while (isActive && System.currentTimeMillis() < endAt) {
                 val t = if (fadeMs <= 0) 1f else ((System.currentTimeMillis() - start).toFloat() / fadeMs).coerceIn(0f, 1f)
-                // Gehör empfindet Lautstärke logarithmisch: von ca. -36 dB exponentiell hoch auf 0 dB.
-                val curve = 0.016f.pow(1f - t)
-                if (spotifyActive) setVolumeFraction(AudioManager.STREAM_MUSIC, (target * curve).coerceAtLeast(0.02f))
-                else { val v = if (ducked) curve * 0.1f else curve; runCatching { player?.setVolume(v, v) } }
-                delay(if (spotifyActive) 2_000 else 150)
+                if (spotifyActive) {
+                    // Stufen sind schon dB-Schritte: linear über die Zeit, sonst bleibt es lange leise und springt am Ende.
+                    val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                    val idx = if (ducked) 1 else com.aether.home.core.media.VolumeMath.rampIndex(t, max, target)
+                    runCatching { if (audio.getStreamVolume(AudioManager.STREAM_MUSIC) != idx) audio.setStreamVolume(AudioManager.STREAM_MUSIC, idx, 0) }
+                } else {
+                    // Player-Gain ist ein linearer Faktor: von ca. -36 dB exponentiell hoch auf 0 dB.
+                    val curve = com.aether.home.core.media.VolumeMath.rampGain(t)
+                    val v = if (ducked) curve * 0.1f else curve
+                    runCatching { player?.setVolume(v, v) }
+                }
+                delay(if (spotifyActive) 1_000 else 150)
             }
             if (isActive) { stop(); if (!preview) onTimeout() }
         }
@@ -197,7 +203,7 @@ class GentleAlarm(
 
     private fun setVolumeFraction(stream: Int, f: Float) {
         val max = audio.getStreamMaxVolume(stream)
-        val idx = (max * f).roundToInt().coerceIn(1, max)
+        val idx = com.aether.home.core.media.VolumeMath.percentToIndex((f * 100).roundToInt(), max).coerceAtLeast(1)
         runCatching { if (audio.getStreamVolume(stream) != idx) audio.setStreamVolume(stream, idx, 0) }
     }
 

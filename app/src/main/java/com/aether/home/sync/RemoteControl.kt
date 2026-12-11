@@ -15,7 +15,6 @@ import com.aether.home.media.NowPlayingRepository
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import java.time.LocalDateTime
-import kotlin.math.roundToInt
 
 /** Dashboard-Seite der Handy-Fernbedienung: führt Befehle aus und meldet den Zustand zurück. */
 class RemoteControl(
@@ -40,7 +39,7 @@ class RemoteControl(
             "volume" -> {
                 val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
                 val pct = a["percent"]?.toIntOrNull()?.coerceIn(0, 100) ?: 50
-                audio.setStreamVolume(AudioManager.STREAM_MUSIC, (max * pct / 100f).roundToInt(), 0); null
+                audio.setStreamVolume(AudioManager.STREAM_MUSIC, com.aether.home.core.media.VolumeMath.percentToIndex(pct, max), 0); null
             }
             "alarm.add" -> {
                 val h = a["hour"]?.toIntOrNull()?.coerceIn(0, 23) ?: return state("Uhrzeit fehlt.")

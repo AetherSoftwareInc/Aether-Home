@@ -26,6 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlin.math.roundToInt
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -86,13 +87,17 @@ internal fun AlarmSection() {
             Switch(checked = s.gentle, onCheckedChange = { v -> set { it.copy(gentle = v) } })
         }
         if (s.gentle) {
-            Text(if (s.fadeMinutes == 0) "Lauter werden: sofort" else "Lauter werden über ${s.fadeMinutes} Minuten")
-            Slider(value = s.fadeMinutes.toFloat(), onValueChange = { v -> set { it.copy(fadeMinutes = v.toInt()) } }, valueRange = 0f..15f, steps = 14)
+            // Regler: beim Ziehen nur die Anzeige ändern, gespeichert wird beim Loslassen (kein Springen, keine Schreibflut).
+            var fade by remember(s.fadeMinutes) { mutableStateOf(s.fadeMinutes.toFloat()) }
+            Text(if (fade.roundToInt() == 0) "Lauter werden: sofort" else "Lauter werden über ${fade.roundToInt()} Minuten")
+            Slider(value = fade, onValueChange = { fade = it }, onValueChangeFinished = { set { it.copy(fadeMinutes = fade.roundToInt()) } }, valueRange = 0f..15f, steps = 14)
         }
-        Text("Höchstlautstärke: ${s.maxVolume} %")
-        Slider(value = s.maxVolume.toFloat(), onValueChange = { v -> set { it.copy(maxVolume = (v / 5).toInt() * 5) } }, valueRange = 5f..100f)
-        Text("Klingelt höchstens ${s.maxRingMinutes} Minuten")
-        Slider(value = s.maxRingMinutes.toFloat(), onValueChange = { v -> set { it.copy(maxRingMinutes = v.toInt()) } }, valueRange = 1f..60f)
+        var maxVol by remember(s.maxVolume) { mutableStateOf(s.maxVolume.toFloat()) }
+        Text("Höchstlautstärke: ${maxVol.roundToInt()} %")
+        Slider(value = maxVol, onValueChange = { maxVol = it }, onValueChangeFinished = { set { it.copy(maxVolume = maxVol.roundToInt()) } }, valueRange = 5f..100f, steps = 18)
+        var maxRing by remember(s.maxRingMinutes) { mutableStateOf(s.maxRingMinutes.toFloat()) }
+        Text("Klingelt höchstens ${maxRing.roundToInt()} Minuten")
+        Slider(value = maxRing, onValueChange = { maxRing = it }, onValueChangeFinished = { set { it.copy(maxRingMinutes = maxRing.roundToInt()) } }, valueRange = 1f..60f, steps = 58)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = {
                 if (testing) { c.gentleAlarm.stop(); testing = false } else { c.gentleAlarm.start(previewSeconds = 15); testing = true }
