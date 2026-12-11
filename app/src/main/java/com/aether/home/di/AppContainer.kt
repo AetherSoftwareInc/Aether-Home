@@ -73,7 +73,7 @@ class AppContainer(app: Application) {
     // ── Dashboard-Betrieb, Konnektoren & Updates ──
     val bridge = ActivityBridge(app)
     val launcher = AppLauncher(app, bridge, appScope)
-    val presence = PresenceController(app, idle, launcher)
+    val presence = PresenceController(app, idle, launcher, com.aether.home.presence.PersonDetector(app, http), appScope)
     val images = ImageIndex(app, http, appScope)
     val contacts = ContactResolver(app)
     val connectors = ConnectorRepository(app, http, connectivity, settings, appScope)
@@ -231,6 +231,7 @@ class AppContainer(app: Application) {
                         closeTemporaryViews = c.setting("close_temp_views") != "false",
                         sleepMode = c.setting("sleep_mode") != "false",
                         frontCamera = c.setting("camera") != "back",
+                        personDetection = c.setting("presence_person") == "true",
                     )
                 }
                 .distinctUntilChanged()

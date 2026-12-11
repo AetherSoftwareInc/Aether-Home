@@ -86,7 +86,16 @@ class PresenceTracker(
         private set
     var lastMotionAtMs: Long = startPresentAtMs
         private set
+    /** Zeitpunkt der letzten bestätigten Bewegung (auch wenn sie im Abwesend-Zustand nicht geweckt hat). */
+    var lastConfirmedMotionAtMs: Long = 0
+        private set
     private val recent = ArrayDeque<Boolean>()
+
+    /**
+     * Personenerkennung aktiv: Im Abwesend-Zustand weckt Bewegung allein nicht mehr (Haustier, Vorhang, Licht),
+     * erst eine erkannte Person über [onPersonCheck]. Anwesend bleibt man auch ohne Bewegung, solange eine Person im Bild ist.
+     */
+    var requirePerson: Boolean = false
 
     /** @return ein Ereignis bei Zustandswechsel, sonst null. */
     fun onMeasurement(motion: Float, nowMs: Long): Event? {
@@ -94,7 +103,8 @@ class PresenceTracker(
         recent.addLast(moving)
         while (recent.size > 4) recent.removeFirst()
         val confirmedMotion = recent.count { it } >= 2
-        if (confirmedMotion) lastMotionAtMs = nowMs
+        if (confirmedMotion) lastConfirmedMotionAtMs = nowMs
+        if (confirmedMotion && (state == State.PRESENT || !requirePerson)) lastMotionAtMs = nowMs
 
         return when (state) {
             State.PRESENT -> if (nowMs - lastMotionAtMs >= absenceTimeoutMs) {
@@ -103,12 +113,31 @@ class PresenceTracker(
             } else {
                 null
             }
-            State.ABSENT -> if (confirmedMotion) {
+            State.ABSENT -> if (confirmedMotion && !requirePerson) {
                 state = State.PRESENT
                 Event.BECAME_PRESENT
             } else {
                 null
             }
+        }
+    }
+
+    /**
+     * Ergebnis einer Personenprüfung: true = Person im Bild (zählt wie Bewegung, auch bei regungslosem Sitzen),
+     * false = keine Person, null = unsicher (zu dunkel) – dann ändert sich nichts.
+     */
+    fun onPersonCheck(found: Boolean?, nowMs: Long): Event? = if (found == true) onUserActivity(nowMs) else null
+
+    /**
+     * Wann ein Einzelbild auf Personen geprüft werden soll (sparsam):
+     * abwesend → nur direkt nach bestätigter Bewegung; anwesend → spätestens alle [stillIntervalMs], damit
+     * regungsloses Sitzen nicht als „weg“ zählt, kurz bevor die Abwesenheit greifen würde.
+     */
+    fun wantsPersonCheck(nowMs: Long, lastCheckMs: Long, stillIntervalMs: Long = 120_000, minGapMs: Long = 10_000): Boolean {
+        if (!requirePerson || nowMs - lastCheckMs < minGapMs) return false
+        return when (state) {
+            State.ABSENT -> lastConfirmedMotionAtMs > lastCheckMs
+            State.PRESENT -> nowMs - lastMotionAtMs >= minOf(stillIntervalMs, absenceTimeoutMs / 2) && nowMs - lastCheckMs >= stillIntervalMs / 2
         }
     }
 

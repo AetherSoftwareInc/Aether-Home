@@ -82,6 +82,13 @@ class PresenceService : LifecycleService() {
                             buf.get(buffer)
                             val score = detector.feed(buffer, image.width, image.height, plane.rowStride, plane.pixelStride)
                             controller.onMotion(score)
+                            // Sparsam: nur nach Bewegung (wenn abwesend) bzw. selten bei Stillstand ein Einzelbild prüfen.
+                            if (controller.wantsPersonCheck()) {
+                                val found = controller.personDetector?.detect(
+                                    buffer, image.width, image.height, plane.rowStride, plane.pixelStride, image.imageInfo.rotationDegrees,
+                                )
+                                controller.onPersonCheck(found)
+                            }
                         }
                     } finally {
                         image.close()

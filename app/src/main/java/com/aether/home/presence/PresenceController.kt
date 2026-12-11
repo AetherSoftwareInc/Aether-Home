@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
 /** Einstellungen der Anwesenheitserkennung (kommen aus dem App-Starter-Konnektor). */
 data class PresenceConfig(
@@ -21,6 +22,8 @@ data class PresenceConfig(
     val closeTemporaryViews: Boolean = true,
     val sleepMode: Boolean = true,
     val frontCamera: Boolean = true,
+    /** Nur bei erkannter Person anwesend (lokales Modell); Bewegung allein weckt dann nicht mehr. */
+    val personDetection: Boolean = false,
 )
 
 data class PresenceUi(
@@ -29,6 +32,8 @@ data class PresenceUi(
     val sleeping: Boolean = false,
     val lastMotionAgoSec: Long = 0,
     val error: String? = null,
+    /** Letzte Personenprüfung: true/false, null = unsicher oder noch keine. */
+    val personSeen: Boolean? = null,
 )
 
 /**
@@ -42,7 +47,10 @@ class PresenceController(
     private val context: Context,
     private val idle: IdleController,
     private val launcher: AppLauncher,
+    val personDetector: PersonDetector? = null,
+    private val scope: kotlinx.coroutines.CoroutineScope? = null,
 ) {
+    private var lastPersonCheckMs = 0L
     private val _ui = MutableStateFlow(PresenceUi())
     val ui: StateFlow<PresenceUi> = _ui.asStateFlow()
 
@@ -73,6 +81,7 @@ class PresenceController(
         val old = config
         config = newConfig
         tracker.absenceTimeoutMs = newConfig.absenceMinutes * 60_000L
+        applyPersonMode()
         if (newConfig.enabled && !old.enabled || newConfig.enabled && newConfig.frontCamera != old.frontCamera) start()
         if (!newConfig.enabled && old.enabled) stop()
     }
@@ -90,6 +99,7 @@ class PresenceController(
             return
         }
         tracker = PresenceTracker(config.absenceMinutes * 60_000L, startPresentAtMs = now())
+        applyPersonMode()
         runCatching { ContextCompat.startForegroundService(context, Intent(context, PresenceService::class.java)) }
             .onFailure { e -> _ui.update { it.copy(running = false, error = "Konnte Kamera-Erkennung nicht starten: ${e.message}") } }
     }
@@ -115,6 +125,33 @@ class PresenceController(
         context.stopService(Intent(context, PresenceService::class.java))
         onServiceStopped()
         wake()
+    }
+
+    /** Personenmodus nur, wenn eingeschaltet UND Modell vorhanden; sonst wird das Modell im Hintergrund geladen. */
+    private fun applyPersonMode() {
+        val detector = personDetector
+        val want = config.personDetection && config.enabled && detector != null
+        tracker.requirePerson = want && detector?.ready == true
+        if (want && detector?.ready == false) {
+            scope?.launch {
+                val err = detector.ensureModel()
+                if (err != null) _ui.update { it.copy(error = err) } else tracker.requirePerson = config.personDetection && config.enabled
+            }
+        }
+        if (!want) detector?.close()
+    }
+
+    /** Vom Dienst je Messung gefragt: jetzt ein Einzelbild auf Personen prüfen? */
+    internal fun wantsPersonCheck(): Boolean = tracker.wantsPersonCheck(now(), lastPersonCheckMs)
+
+    internal fun onPersonCheck(found: Boolean?) {
+        val t = now()
+        lastPersonCheckMs = t
+        when (tracker.onPersonCheck(found, t)) {
+            PresenceTracker.Event.BECAME_PRESENT -> onPresent()
+            else -> Unit
+        }
+        _ui.update { it.copy(personSeen = found, present = tracker.state == PresenceTracker.State.PRESENT) }
     }
 
     internal fun onServiceRunning() = _ui.update { it.copy(running = true, error = null) }
