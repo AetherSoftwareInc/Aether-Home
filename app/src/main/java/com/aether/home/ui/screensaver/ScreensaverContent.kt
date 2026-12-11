@@ -112,7 +112,7 @@ fun tabContent(slot: ScreensaverSlot): TabContent {
                     "Wind ${w.windKmh.roundToInt()} km/h",
                     w.humidity.takeIf { it >= 0 }?.let { "Luftfeuchte $it %" },
                 ),
-                note = if (state.error != null) stand(state.fetchedAtMs) else null,
+                note = if (state.error != null || System.currentTimeMillis() - state.fetchedAtMs > STALE_MS) stand(state.fetchedAtMs) else null,
             )
         }
 
@@ -121,15 +121,16 @@ fun tabContent(slot: ScreensaverSlot): TabContent {
             val w = state.data ?: return offline(Icons.Rounded.DateRange)
             TabContent(
                 Icons.Rounded.DateRange, "Die nächsten Tage", w.place,
-                w.daily.drop(1).map { d ->
+                w.daily.filter { it.date.isAfter(LocalDate.now()) }.take(5).map { d ->
                     "${d.date.format(WEEKDAY_SHORT)}  ${d.minC.roundToInt()}° / ${d.maxC.roundToInt()}°  ${WeatherCodes.describe(d.code).text}"
                 },
+                note = if (System.currentTimeMillis() - state.fetchedAtMs > STALE_MS) stand(state.fetchedAtMs) else null,
             )
         }
 
         ScreensaverTab.SUN_TIMES -> {
             val state by c.weather.state.collectAsStateWithLifecycle()
-            val today = state.data?.daily?.firstOrNull() ?: return offline(Icons.Rounded.WbTwilight)
+            val today = state.data?.daily?.firstOrNull { it.date == LocalDate.now() } ?: return offline(Icons.Rounded.WbTwilight)
             TabContent(Icons.Rounded.WbTwilight, "${today.sunrise} – ${today.sunset}", "Sonnenaufgang & -untergang", listOf(state.data?.place.orEmpty()))
         }
 
@@ -146,14 +147,24 @@ fun tabContent(slot: ScreensaverSlot): TabContent {
             TabContent(Icons.Rounded.Feed, "Kurz & knapp", "${list.size} aktuelle Meldungen", list.drop(1).take(5).map { "• ${it.title}" })
         }
 
-        ScreensaverTab.NOW_PLAYING -> TabContent(
-            Icons.Rounded.MusicNote, "Keine Wiedergabe", "Medien-Steuerung",
-            note = "Platzhalter: MediaSession/NotificationListener für „Läuft gerade“ anbinden",
-        )
+        ScreensaverTab.NOW_PLAYING -> {
+            // Echte Wiedergabe: andere App (Mediensitzung) oder Aethers Radio. Ohne Wiedergabe wird die Karte übersprungen.
+            val media by c.nowPlaying.state.collectAsStateWithLifecycle()
+            val radio by c.radio.ui.collectAsStateWithLifecycle()
+            val m = media
+            when {
+                m != null && m.playing -> TabContent(Icons.Rounded.MusicNote, m.title, listOfNotNull(m.artist?.takeIf { it.isNotBlank() }, m.app).joinToString(" · "))
+                radio.playing -> TabContent(
+                    Icons.Rounded.MusicNote, radio.streamTitle?.takeIf { it.isNotBlank() } ?: (radio.station?.name ?: "Radio"),
+                    if (radio.streamTitle.isNullOrBlank()) "Radio läuft" else (radio.station?.name ?: "Radio"),
+                )
+                else -> TabContent(Icons.Rounded.MusicNote, "Gerade ist es still", "Sag „Spiel Musik“ oder „Spiel Radio“")
+            }
+        }
 
         ScreensaverTab.MUSIC_PICK -> {
             val (mood, genres) = LocalContent.musicFor(ZonedDateTime.now().hour)
-            TabContent(Icons.Rounded.Headphones, mood, "Empfehlung für jetzt", genres.map { "· $it" }, note = "Platzhalter: Streaming-API für echte Titel")
+            TabContent(Icons.Rounded.Headphones, mood, "Empfehlung für jetzt", genres.map { "· $it" })
         }
 
         ScreensaverTab.PODCAST_PICK -> {
@@ -236,4 +247,7 @@ fun tabContent(slot: ScreensaverSlot): TabContent {
     }
 }
 
-private fun offline(icon: ImageVector) = TabContent(icon, "Keine Daten", "Offline – wird bei Verbindung aktualisiert")
+private fun offline(icon: ImageVector) = TabContent(icon, "Gleich da", "Wird beim nächsten Abruf aktualisiert")
+
+/** Ab diesem Alter zeigt eine Online-Karte, von wann ihre Daten sind. */
+private const val STALE_MS = 60 * 60_000L

@@ -77,6 +77,11 @@ import kotlinx.coroutines.delay
  * Performance: Nur die sichtbare Karte ist komponiert; Ticker (Uhr) laufen nur in dieser Karte,
  * Wechselintervall/Animationen/Helligkeit kommen aus dem Energieprofil.
  */
+/** Wetter älter als 6 h bzw. Nachrichten älter als 12 h werden nicht mehr gezeigt. */
+private const val WEATHER_MAX_AGE_MS = 6 * 60 * 60_000L
+private const val NEWS_MAX_AGE_MS = 12 * 60 * 60_000L
+private fun fresh(fetchedAtMs: Long, maxAge: Long = WEATHER_MAX_AGE_MS) = fetchedAtMs > 0 && System.currentTimeMillis() - fetchedAtMs < maxAge
+
 @Composable
 fun ScreensaverScreen() {
     val c = LocalAppContainer.current
@@ -86,9 +91,12 @@ fun ScreensaverScreen() {
     // Online-Karten nur zeigen, wenn Daten vorliegen (auch zwischengespeicherte, offline).
     val isAvailable: (ScreensaverTab) -> Boolean = { tab ->
         when (tab) {
-            ScreensaverTab.WEATHER_NOW, ScreensaverTab.WEATHER_FORECAST, ScreensaverTab.SUN_TIMES ->
-                c.weather.state.value.data != null
-            ScreensaverTab.NEWS_TOP, ScreensaverTab.NEWS_BRIEFING -> !c.news.state.value.data.isNullOrEmpty()
+            ScreensaverTab.WEATHER_NOW -> c.weather.state.value.data.let { it != null && fresh(c.weather.state.value.fetchedAtMs) }
+            ScreensaverTab.WEATHER_FORECAST -> c.weather.state.value.data?.daily?.any { it.date.isAfter(java.time.LocalDate.now()) } == true
+            ScreensaverTab.SUN_TIMES -> c.weather.state.value.data?.daily?.any { it.date == java.time.LocalDate.now() } == true
+            // „Läuft gerade“ nur, wenn wirklich etwas spielt.
+            ScreensaverTab.NOW_PLAYING -> c.nowPlaying.state.value?.playing == true || c.radio.ui.value.playing
+            ScreensaverTab.NEWS_TOP, ScreensaverTab.NEWS_BRIEFING -> !c.news.state.value.data.isNullOrEmpty() && fresh(c.news.state.value.fetchedAtMs, NEWS_MAX_AGE_MS)
             else -> true
         }
     }
