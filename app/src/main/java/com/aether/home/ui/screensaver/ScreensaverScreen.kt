@@ -136,6 +136,18 @@ private fun ScreensaverCard(slot: ScreensaverSlot, content: TabContent, dim: Flo
     val v = slot.variation
     val accent = remember(v.hueShift) { AetherColors.Accent.shiftHue(v.hueShift) }
     val shape = RoundedCornerShape(v.cornerRadiusDp.dp)
+    // Einbrennschutz: Karte (u. a. die Nachtuhr) wandert dauerhaft langsam in einer weichen Schleife.
+    val drift = androidx.compose.animation.core.rememberInfiniteTransition(label = "drift")
+    val phaseX by drift.animateFloat(
+        0f, (2 * Math.PI).toFloat(),
+        androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(97_000, easing = androidx.compose.animation.core.LinearEasing)),
+        label = "driftX",
+    )
+    val phaseY by drift.animateFloat(
+        0f, (2 * Math.PI).toFloat(),
+        androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(71_000, easing = androidx.compose.animation.core.LinearEasing)),
+        label = "driftY",
+    )
 
     Box(Modifier.fillMaxSize().padding(horizontal = 56.dp, vertical = 36.dp)) {
         Box(
@@ -147,6 +159,8 @@ private fun ScreensaverCard(slot: ScreensaverSlot, content: TabContent, dim: Flo
                     scaleX = v.scale
                     scaleY = v.scale
                     alpha = dim
+                    translationX = kotlin.math.sin(phaseX) * 24.dp.toPx()
+                    translationY = kotlin.math.cos(phaseY) * 16.dp.toPx()
                 }
                 .decoration(v.decoration, accent, shape)
                 .clip(shape)
