@@ -98,6 +98,8 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
     private var awaitingRadio = false
     /** Vorgeschlagener Skill (Id) + ursprüngliche Anfrage, die danach ausgeführt wird. */
     private var awaitingSkill: Pair<String, String>? = null
+    /** Restliche Teile eines Mehrfachbefehls, die auf eine Bestätigung/Rückfrage warten. */
+    private var queuedParts: List<String> = emptyList()
 
     /** Gäste-WLAN-QR wird angezeigt. */
     private val _wifiQr = MutableStateFlow(false)
@@ -280,8 +282,21 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
     }
 
     /** Verarbeitet eine Eingabe. Gibt true zurück, wenn das Gespräch damit beendet wurde. */
-    private suspend fun process(clean: String, fromVoice: Boolean): Boolean {
+    private suspend fun process(clean: String, fromVoice: Boolean, allowSplit: Boolean = true): Boolean {
         val settings = c.settings.current()
+        val isAnswer = (confirmWords + cancelWords).any { clean.equals(it, ignoreCase = true) }
+        if (allowSplit && !isAnswer) queuedParts = emptyList()
+        // Mehrere Befehle in einem Satz – nur wenn jeder Teil lokal sicher erkannt wird.
+        if (allowSplit && !isAnswer && _pending.value == null && awaiting == null && awaitingSkill == null &&
+            !awaitingRadio && !c.householdAssistant.isAwaiting
+        ) {
+            com.aether.home.core.tools.MultiCommand.split(clean, c.wakeWord.profile.value.wakeWord) { part ->
+                part.trim().contains(' ') && (c.connectors.match(part)?.confidence ?: 0.0) >= SPLIT_CONFIDENCE
+            }?.let { parts ->
+                runParts(parts, fromVoice)
+                return false
+            }
+        }
         // Kontext: „und morgen?“ -> vollständige Frage (nur kurz nach der vorherigen Anfrage).
         val now = System.currentTimeMillis()
         val resolved = if (settings.useContext && now - lastInputAt < CONTEXT_MS) FollowUpResolver.resolve(clean, lastUserResolved) else clean
@@ -411,6 +426,24 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
         if (aiActive && answerWithAi(clean, resolved)) return false
         reply(c.ai.unavailableReason() ?: c.brain.reply(resolved, _messages.value))
         return false
+    }
+
+    /** Führt Teilbefehle der Reihe nach aus; wartet ein Teil auf „Ja“/eine Angabe, kommt der Rest danach. */
+    private suspend fun runParts(parts: List<String>, fromVoice: Boolean) {
+        for ((i, part) in parts.withIndex()) {
+            append(ChatMessage.Role.NOTICE, "Befehl ${i + 1} von ${parts.size}: „$part“")
+            process(part, fromVoice, allowSplit = false)
+            if (_pending.value != null || awaiting != null || c.householdAssistant.isAwaiting) {
+                queuedParts = parts.drop(i + 1)
+                return
+            }
+        }
+    }
+
+    private suspend fun runQueuedParts() {
+        val rest = queuedParts
+        queuedParts = emptyList()
+        if (rest.isNotEmpty()) runParts(rest, fromVoice = false)
     }
 
     /** Antwort des lokalen Sprachmodells – Satz für Satz vorgelesen, während es noch schreibt. */
@@ -633,13 +666,13 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
         val p = _pending.value ?: return
         _pending.value = null
         job?.cancel()
-        job = viewModelScope.launch { run(p) }
+        job = viewModelScope.launch { run(p); runQueuedParts() }
     }
 
     fun cancelPending() {
         if (_pending.value == null) return
         _pending.value = null
-        viewModelScope.launch { reply("Okay, abgebrochen.") }
+        viewModelScope.launch { reply("Okay, abgebrochen."); runQueuedParts() }
     }
 
     private suspend fun run(p: PendingAction) {
@@ -1103,6 +1136,8 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
         private const val MAX_HISTORY = 60
         private const val HOLD = "assistant"
         private const val MIN_CONFIDENCE = 0.3
+        /** Für das Zerlegen von Mehrfachbefehlen zählen nur sichere Konnektor-Treffer. */
+        private const val SPLIT_CONFIDENCE = 0.7
         /** Anschlussfragen beziehen sich nur auf Anfragen der letzten 5 Minuten. */
         private const val CONTEXT_MS = 5 * 60_000L
         private const val MAX_CONVERSATION_TURNS = 12
