@@ -93,6 +93,30 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Display-Nachtmodus: morgens einschalten, über dem Sperrbildschirm zeigen und ohne PIN entsperren. */
+    private fun wakeScreen() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(true)
+            setTurnScreenOn(true)
+            getSystemService(android.app.KeyguardManager::class.java)?.let { km ->
+                if (!km.isDeviceSecure) km.requestDismissKeyguard(this, null)
+            }
+            lifecycleScope.launch {
+                kotlinx.coroutines.delay(60_000)
+                if (container.household.ringing.value.isEmpty()) {
+                    setShowWhenLocked(false)
+                    setTurnScreenOn(false)
+                }
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            window.addFlags(
+                android.view.WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or android.view.WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                    android.view.WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD,
+            )
+        }
+    }
+
     override fun onStart() {
         super.onStart()
         container.bridge.visible = true
@@ -118,6 +142,10 @@ class MainActivity : ComponentActivity() {
                 if (result != null) android.widget.Toast.makeText(this@MainActivity, result, android.widget.Toast.LENGTH_LONG).show()
             }
             return
+        }
+        if (intent?.getBooleanExtra(EXTRA_WAKE_SCREEN, false) == true) {
+            intent.removeExtra(EXTRA_WAKE_SCREEN)
+            wakeScreen()
         }
         if (intent?.getBooleanExtra(EXTRA_RETURN_HOME, false) == true) {
             intent.removeExtra(EXTRA_RETURN_HOME)
@@ -200,6 +228,7 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_RETURN_HOME = "com.aether.home.RETURN_HOME"
+        const val EXTRA_WAKE_SCREEN = "com.aether.home.WAKE_SCREEN"
         /** Geöffnet aus einer Klingel-Benachrichtigung (die Klingel-Anzeige erscheint automatisch). */
         const val EXTRA_RINGING = "com.aether.home.RINGING"
     }

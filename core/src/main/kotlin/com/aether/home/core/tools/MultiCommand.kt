@@ -89,7 +89,7 @@ object MultiCommand {
     fun isLocalCommand(part: String, wakeWord: String, now: LocalDateTime = LocalDateTime.now()): Boolean {
         val cmd = DeviceVoiceCommands.normalize(part, wakeWord)
         if (MediaVolumeCommand.parseRequest(part, wakeWord) != null) return true
-        if (DeviceVoiceCommands.brightnessDelta(cmd) != null) return true
+        if (DeviceVoiceCommands.brightnessDelta(cmd) != null || DeviceVoiceCommands.turnsDisplayOff(cmd)) return true
         if (DeviceVoiceCommands.checksForUpdates(cmd) || DeviceVoiceCommands.installsUpdate(cmd)) return true
         if (SystemCommands.parse(part) != null) return true
         if (RadioParser.parse(part) != null) return true

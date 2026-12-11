@@ -311,6 +311,16 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
             reply(if (changed) volume.command.feedback else "Die Medienlautstärke lässt sich gerade nicht ändern.", speak = false)
             return false
         }
+        if (DeviceVoiceCommands.turnsDisplayOff(command)) {
+            if (!c.nightDisplay.canTurnOff()) {
+                reply("Dafür braucht Aether den Geräte-Administrator. Den kannst du unter Einstellungen → Berechtigungen freigeben.")
+            } else {
+                reply("Gute Nacht, Display aus.")
+                kotlinx.coroutines.delay(1_500)
+                c.nightDisplay.turnOffNow()
+            }
+            return false
+        }
         DeviceVoiceCommands.brightnessDelta(command)?.let { delta ->
             val changed = c.systemAccess.adjustBrightness(delta)
             reply(

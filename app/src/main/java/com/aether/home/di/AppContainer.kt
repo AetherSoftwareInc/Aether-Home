@@ -118,6 +118,7 @@ class AppContainer(app: Application) {
 
     // ── 0.7: Systemverwaltung, Dateiversand, Routinen, Multi-Device ──
     val systemAccess = com.aether.home.system.SystemAccess(app)
+    val nightDisplay = com.aether.home.system.NightDisplayController(app, systemAccess)
     val fileShare = com.aether.home.media.FileShare(app)
     val link = com.aether.home.sync.LocalLink(app, settings, appScope)
     val intercom = com.aether.home.sync.IntercomAudio(app)
@@ -190,6 +191,7 @@ class AppContainer(app: Application) {
                 ?: (if (fileShare.hasImagePermission()) fileShare.latestImage()?.let { vision.load(it.uri) } else null)
         }
         link.start()
+        nightDisplay.reschedule()
         cloud.start()
         focus.start()
         ai.memoryContext = { if (guestMode) "" else memory.context() }

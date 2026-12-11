@@ -71,6 +71,7 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val container = (context.applicationContext as AetherApp).container
         container.household.rescheduleAll()
+        container.nightDisplay.reschedule()
         val replaced = intent.action == Intent.ACTION_MY_PACKAGE_REPLACED
         if (!replaced && intent.action != Intent.ACTION_BOOT_COMPLETED && intent.action != "android.intent.action.QUICKBOOT_POWERON") return
         val pending = goAsync()

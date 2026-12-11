@@ -180,6 +180,10 @@
 
         <!-- Nach Neustart/Update/Zeitumstellung: neu planen, optional Dashboard starten. -->
         <receiver
+            android:name=".system.NightDisplayReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".system.BootReceiver"
             android:exported="true">
             <intent-filter>

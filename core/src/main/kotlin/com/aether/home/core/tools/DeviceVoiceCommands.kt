@@ -53,6 +53,14 @@ object DeviceVoiceCommands {
         "(?:bitte )?(?:(?:trenn(?:e)?) (?:mein )?spotify|(?:mein )?spotify (?:trennen|abmelden)|(?:melde|meld) (?:mich|dich) bei spotify ab)(?: bitte)?",
     )
 
+    private val displayOff = Regex(
+        "(?:bitte )?(?:(?:mach(?:e)?|schalt(?:e)?) )?(?:das |den )?(?:display|bildschirm) (?:aus|ab)(?:schalten| machen)?(?: bitte)?|" +
+            "(?:bitte )?(?:display|bildschirm) ausschalten(?: bitte)?",
+    )
+
+    /** „Display aus“, „Mach den Bildschirm aus“ – schaltet das Display über den Geräte-Admin aus. */
+    fun turnsDisplayOff(command: String): Boolean = displayOff.matches(command)
+
     /** „Verbinde mein Spotify“, „Spotify verbinden“, „Melde dich bei Spotify an“. */
     fun connectsSpotify(command: String): Boolean = spotifyConnect.matches(command)
 

@@ -325,6 +325,37 @@ private fun ScreensaverSection() {
         }
     }
     NoteRow("Karten mit Globus-Symbol benötigen Online-Daten und werden offline übersprungen, solange nichts zwischengespeichert ist.", Icons.Rounded.Public)
+    NightDisplayCard()
+}
+
+/** Display-Nachtmodus: abends aus, morgens von selbst wieder an. */
+@Composable
+private fun NightDisplayCard() {
+    val c = LocalAppContainer.current
+    val night by c.nightDisplay.state.collectAsStateWithLifecycle()
+    val admin = remember(night) { c.nightDisplay.canTurnOff() }
+    AetherCard(title = "Display nachts ausschalten") {
+        SettingRow("Nach Zeitplan aus und wieder an", "Auch per Sprache: „Display aus“. Der Wecker schaltet das Display immer ein.") {
+            androidx.compose.material3.Switch(checked = night.enabled, onCheckedChange = { v -> c.nightDisplay.update { it.copy(enabled = v) } })
+        }
+        var off by remember(night.off) { mutableStateOf(com.aether.home.core.display.NightDisplaySchedule.format(night.off)) }
+        var on by remember(night.on) { mutableStateOf(com.aether.home.core.display.NightDisplaySchedule.format(night.on)) }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(value = off, onValueChange = { off = it.take(5) }, label = { Text("Aus um") }, singleLine = true, modifier = Modifier.weight(1f))
+            OutlinedTextField(value = on, onValueChange = { on = it.take(5) }, label = { Text("An um") }, singleLine = true, modifier = Modifier.weight(1f))
+        }
+        val offT = com.aether.home.core.display.NightDisplaySchedule.parseTime(off)
+        val onT = com.aether.home.core.display.NightDisplaySchedule.parseTime(on)
+        if (offT != null && onT != null && (offT != night.off || onT != night.on)) {
+            Button(onClick = { c.nightDisplay.update { it.copy(off = offT, on = onT) } }) { Text("Zeiten speichern") }
+        } else if (offT == null || onT == null) {
+            Text("Uhrzeit bitte als 22:30 eingeben.", color = AetherColors.TextDim)
+        }
+        if (!admin) NoteRow("Zum Ausschalten braucht Aether den Geräte-Administrator (Einstellungen → Berechtigungen).", Icons.Rounded.Public)
+        if (c.nightDisplay.isSecureLock()) {
+            Text("Mit PIN oder Muster bleibt das Gerät morgens gesperrt; Aether ist trotzdem über dem Sperrbildschirm zu sehen.", color = AetherColors.TextDim)
+        }
+    }
 }
 
 private data class Place(val name: String, val lat: Double, val lon: Double)
