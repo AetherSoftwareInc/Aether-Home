@@ -189,7 +189,7 @@ fun GuestWifiDialog(ssid: String, password: String, hidden: Boolean, onDismiss: 
     )
 }
 
-private fun qrBitmap(text: String, size: Int): Bitmap? = runCatching {
+internal fun qrBitmap(text: String, size: Int): Bitmap? = runCatching {
     val m = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, size, size, mapOf(EncodeHintType.MARGIN to 1, EncodeHintType.CHARACTER_SET to "UTF-8"))
     val px = IntArray(size * size) { i -> if (m[i % size, i / size]) AColor.BLACK else AColor.WHITE }
     Bitmap.createBitmap(px, size, size, Bitmap.Config.RGB_565)

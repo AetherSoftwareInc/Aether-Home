@@ -71,6 +71,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -405,6 +406,7 @@ private fun ConnectorDetail(item: StoreItem, settings: AppSettings, busy: Boolea
                         Spacer(Modifier.width(Spacing.s))
                         Text("Einstellungen", style = MaterialTheme.typography.titleMedium)
                     }
+                    PhoneSetupButton(installed)
                     visible.forEach { s -> SettingField(installed, s) }
                     val hidden = manifest.settings.size - visible.size
                     if (hidden > 0) NoteRow("$hidden weitere Option(en) ab Stufe „Erweitert“ (Einstellungen → Bedienung).", Icons.Rounded.Info)
@@ -471,6 +473,35 @@ internal fun exampleOf(utterance: String): String = utterance
         }
     }
     .replace(Regex("\\s+"), " ").trim()
+
+/** Einstellungen bequem am Handy eintippen: QR-Code mit Einmal-Adresse im Heimnetz. */
+@Composable
+private fun PhoneSetupButton(c: InstalledConnector) {
+    val container = LocalAppContainer.current
+    val session by container.skillSetup.session.collectAsStateWithLifecycle()
+    var failed by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        container.skillSetup.saved.collect { name -> android.widget.Toast.makeText(container.appContext, "„$name“ gespeichert", android.widget.Toast.LENGTH_LONG).show() }
+    }
+    OutlinedButton(onClick = { failed = container.skillSetup.start(c.id) == null }) { Text("Am Handy eingeben (QR-Code)") }
+    if (failed) NoteRow("Kein WLAN gefunden. Aether und das Handy müssen im selben WLAN sein.", Icons.Rounded.Info)
+    val s = session
+    if (s != null && s.connectorId == c.id) {
+        val bmp = remember(s.url) { com.aether.home.ui.home.qrBitmap(s.url, 512) }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { container.skillSetup.stop() },
+            title = { Text("${c.manifest.name} am Handy einrichten") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    bmp?.let { androidx.compose.foundation.Image(it.asImageBitmap(), contentDescription = "QR-Code", modifier = Modifier.size(240.dp)) }
+                    Text("Mit der Handy-Kamera scannen. Das Handy muss im selben WLAN sein. Die Adresse gilt 5 Minuten und nur einmal.", color = AetherColors.TextDim)
+                    Text(s.url, style = MaterialTheme.typography.bodySmall, color = AetherColors.TextDim)
+                }
+            },
+            confirmButton = { TextButton(onClick = { container.skillSetup.stop() }) { Text("Schließen") } },
+        )
+    }
+}
 
 @Composable
 private fun SettingField(c: InstalledConnector, s: ConnectorSetting) {

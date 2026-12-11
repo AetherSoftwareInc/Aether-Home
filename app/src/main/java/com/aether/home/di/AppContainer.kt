@@ -146,6 +146,7 @@ class AppContainer(app: Application) {
     /** Fast Drop v2: Handy immer; stationäres Dashboard nur mit installiertem Skill „Fast Drop v2“. */
     fun dropV2Active(): Boolean =
         currentDeviceMode != com.aether.home.core.ai.DeviceMode.STATIONARY || connectors.get(FASTDROP2_ID)?.state?.enabled == true
+    val skillSetup = com.aether.home.connectors.SkillSetupServer(connectors, appScope)
     val skills = com.aether.home.connectors.SkillBuiltins(
         http, { connectors }, { seconds -> wakeWord.recordWav(seconds) },
     ) { guestMode || settings.current().privacyMode }
