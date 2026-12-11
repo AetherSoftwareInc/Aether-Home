@@ -60,7 +60,8 @@ class PrivateSpotify(
     private fun configuredClientId(): String? {
         val valid = Regex("[a-f0-9]{32}")
         skillClientId().trim().lowercase().takeIf { it.matches(valid) }?.let { return it }
-        if (!BuildConfig.PRIVATE_SPOTIFY || !clientFile.isFile) return null
+        // Ältere private Einrichtung (A13): Datei bleibt gültig, auch im öffentlichen Build.
+        if (!clientFile.isFile) return null
         return runCatching { clientFile.readText().trim() }.getOrNull()?.takeIf { it.matches(valid) }
     }
 
