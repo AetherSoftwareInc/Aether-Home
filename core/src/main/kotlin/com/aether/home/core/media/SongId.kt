@@ -43,8 +43,15 @@ object SongId {
         else -> "Die Musikerkennung hat einen Fehler gemeldet" + (code?.let { " ($it)" } ?: "") + "."
     }
 
+    /** Spotify-Befehl für einen erkannten Titel (läuft über den Spotify-Skill mit Rückfragen/Regeln). */
+    fun spotifyCommand(found: Outcome.Found): String =
+        "spiele " + listOf(found.title, found.artist).filter { it.isNotBlank() }.joinToString(" ") + " auf spotify"
+
+    /** Wie lange „Spiel das“ sich auf die letzte Erkennung bezieht. */
+    const val FOLLOW_UP_MS = 10 * 60_000L
+
     fun describe(o: Outcome): String = when (o) {
-        is Outcome.Found -> "Das ist „${o.title}“" + (if (o.artist.isNotEmpty()) " von ${o.artist}" else "") + "."
+        is Outcome.Found -> "Das ist „${o.title}“" + (if (o.artist.isNotEmpty()) " von ${o.artist}" else "") + ". Sag „Spiel das auf Spotify“, wenn du es hören willst."
         Outcome.NoMatch -> "Ich habe das Lied nicht erkannt. Versuch es noch einmal, wenn die Musik lauter oder näher ist."
         is Outcome.Error -> o.message
     }

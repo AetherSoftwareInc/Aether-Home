@@ -82,6 +82,11 @@ class SkillsTest {
         )
         assertEquals(SongId.Outcome.NoMatch, SongId.parse("""{"status":"success","result":null}"""))
         assertTrue((SongId.parse("""{"status":"error","error":{"error_code":901,"error_message":"x"}}""") as SongId.Outcome.Error).message.contains("Schlüssel"))
-        assertEquals("Das ist „Blinding Lights“ von The Weeknd.", SongId.describe(SongId.Outcome.Found("Blinding Lights", "The Weeknd")))
+        assertTrue(SongId.describe(SongId.Outcome.Found("Blinding Lights", "The Weeknd")).startsWith("Das ist „Blinding Lights“ von The Weeknd."))
+        assertEquals("spiele Blinding Lights The Weeknd auf spotify", SongId.spotifyCommand(SongId.Outcome.Found("Blinding Lights", "The Weeknd")))
+        val f = { t: String -> DeviceVoiceCommands.normalize(t, "Computer") }
+        assertTrue(DeviceVoiceCommands.playsRecognizedSong(f("Spiel das auf Spotify")))
+        assertTrue(DeviceVoiceCommands.playsRecognizedSong(f("Spiel das Lied ab")))
+        assertFalse(DeviceVoiceCommands.playsRecognizedSong(f("Spiel das Radio")))
     }
 }

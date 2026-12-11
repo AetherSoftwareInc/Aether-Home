@@ -311,6 +311,11 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
             reply(if (changed) volume.command.feedback else "Die Medienlautstärke lässt sich gerade nicht ändern.", speak = false)
             return false
         }
+        c.skills.recentSong()?.takeIf { DeviceVoiceCommands.playsRecognizedSong(command) }?.let { song ->
+            val spotifyCommand = com.aether.home.core.media.SongId.spotifyCommand(song)
+            if (!handleConnectorCommand(spotifyCommand)) reply("Dafür brauche ich den Skill „Spotify & Webradio“.")
+            return false
+        }
         if (DeviceVoiceCommands.turnsDisplayOff(command)) {
             if (!c.nightDisplay.canTurnOff()) {
                 reply("Dafür braucht Aether den Geräte-Administrator. Den kannst du unter Einstellungen → Berechtigungen freigeben.")

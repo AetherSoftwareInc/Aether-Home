@@ -95,6 +95,12 @@ class SkillBuiltins(
     private val songLock = Mutex()
     @Volatile private var lastSongAt = 0L
 
+    /** Zuletzt erkannter Titel (für „Spiel das auf Spotify“), nur kurz gültig. */
+    @Volatile private var lastFound: Pair<SongId.Outcome.Found, Long>? = null
+
+    fun recentSong(): SongId.Outcome.Found? =
+        lastFound?.takeIf { System.currentTimeMillis() - it.second < SongId.FOLLOW_UP_MS }?.first
+
     /** true, wenn der Skill installiert, eingeschaltet und mit Schlüssel eingerichtet ist. */
     fun songIdReady(): Boolean =
         connectors().get(SONGID_ID)?.takeIf { it.state.enabled }?.setting("api_token")?.isNotBlank() == true
@@ -114,7 +120,9 @@ class SkillBuiltins(
         val audio = android.util.Base64.encodeToString(wav, android.util.Base64.NO_WRAP)
         val body = "api_token=" + URLEncoder.encode(token, "UTF-8") + "&audio=" + URLEncoder.encode(audio, "UTF-8")
         when (val r = http.send("POST", SongId.ENDPOINT, body = body, contentType = "application/x-www-form-urlencoded", timeoutMs = 20_000)) {
-            is NetResult.Ok -> SongId.describe(SongId.parse(r.value.body))
+            is NetResult.Ok -> SongId.parse(r.value.body).also { o ->
+                if (o is SongId.Outcome.Found) lastFound = o to System.currentTimeMillis()
+            }.let(SongId::describe)
             is NetResult.Err -> "Die Musikerkennung ist gerade nicht erreichbar: ${r.error.userMessage()}."
         }
     }

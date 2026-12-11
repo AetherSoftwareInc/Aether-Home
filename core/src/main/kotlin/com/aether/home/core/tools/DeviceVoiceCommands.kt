@@ -58,6 +58,13 @@ object DeviceVoiceCommands {
             "(?:bitte )?(?:display|bildschirm) ausschalten(?: bitte)?",
     )
 
+    private val playRecognized = Regex(
+        "(?:bitte )?(?:spiel(?:e)?|starte?) (?:das|es|den song|das lied|den titel|ihn)(?: (?:mal|nochmal|ab))?(?: (?:auf|bei|in|mit) spotify)?(?: ab)?(?: bitte)?",
+    )
+
+    /** Nach einer Liederkennung: „Spiel das auf Spotify“, „Spiel das Lied ab“. */
+    fun playsRecognizedSong(command: String): Boolean = playRecognized.matches(command)
+
     /** „Display aus“, „Mach den Bildschirm aus“ – schaltet das Display über den Geräte-Admin aus. */
     fun turnsDisplayOff(command: String): Boolean = displayOff.matches(command)
 
