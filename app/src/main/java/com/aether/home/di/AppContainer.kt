@@ -219,7 +219,7 @@ class AppContainer(app: Application) {
                 update.blocksInteraction || intro
             }.distinctUntilChanged().collect(wakeWord::setUpdatingApp)
         }
-        updater.startAutoCheck()
+        updater.startAutoCheck { presence.ui.value.let { it.present to it.sleeping } }
         // Anwesenheitserkennung folgt den Einstellungen des App-Starter-Konnektors.
         appScope.launch {
             connectors.installed

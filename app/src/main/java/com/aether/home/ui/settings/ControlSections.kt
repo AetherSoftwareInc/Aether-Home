@@ -153,6 +153,7 @@ internal fun AppUpdateSection() {
         }
     }
     AetherCard(title = "Automatische App-Updates") {
+        Text("Aether prüft alle zwei Minuten. Wenn jemand da ist, fragt Aether vor dem Download. Im leeren Raum lädt es im Ruhemodus selbst. Die Installation startest du separat.")
         LevelSelector(UpdateMode.entries, s.appUpdateMode, { it.label }, { v -> c.appScope.launch { c.settings.setAppUpdateMode(v) } })
         NoteRow(
             "Quelle: GitHub-Releases des Projekts. Jede APK wird per SHA-256 geprüft; installiert wird immer erst nach deiner Bestätigung im Android-Dialog. Einstellungen bleiben bei Updates erhalten.",

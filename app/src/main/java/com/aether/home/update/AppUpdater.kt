@@ -66,6 +66,9 @@ class AppUpdater(
     private val _state = MutableStateFlow<UpdateState>(UpdateState.Idle)
     val state: StateFlow<UpdateState> = _state.asStateFlow()
 
+    private val _downloadOffer = MutableStateFlow<Int?>(null)
+    val downloadOffer: StateFlow<Int?> = _downloadOffer.asStateFlow()
+
     private val dir = File(context.cacheDir, "updates")
 
     private val launchPreferences = context.getSharedPreferences("app_update_launch", Context.MODE_PRIVATE)
@@ -124,6 +127,7 @@ class AppUpdater(
     fun download() {
         val s = _state.value as? UpdateState.Available ?: return
         if (!_state.compareAndSet(s, UpdateState.Downloading(s.manifest, 0f))) return
+        _downloadOffer.value = null
         scope.launch(Dispatchers.IO) {
             val network = context.getSystemService(android.net.ConnectivityManager::class.java)
             val speed = network.getNetworkCapabilities(network.activeNetwork)?.linkDownstreamBandwidthKbps ?: 0
@@ -266,18 +270,38 @@ class AppUpdater(
         return "Das Update ist geprüft. Bitte bestätige die Installation auf dem Bildschirm."
     }
 
-    /** Hintergrund-Prüfung gemäß Einstellung: höchstens alle 12 Stunden. */
-    fun startAutoCheck() = scope.launch {
+    fun answerDownloadOffer(version: Int, accepted: Boolean): Boolean {
+        val available = _state.value as? UpdateState.Available ?: return false
+        if (available.manifest.versionCode != version || !_downloadOffer.compareAndSet(version, null)) return false
+        if (accepted) download()
+        else launchPreferences.edit().putInt("declined_download", version).apply()
+        return true
+    }
+
+    /** Die Hintergrundprüfung lädt höchstens herunter. Installieren bleibt eine separate Aktion. */
+    fun startAutoCheck(presence: () -> Pair<Boolean, Boolean>) = scope.launch {
         delay(30_000)
         while (true) {
-            val s = settings.current()
-            val due = System.currentTimeMillis() - s.lastAppUpdateCheckMs > 12 * 60 * 60_000L
-            if (s.appUpdateMode != UpdateMode.OFF && due && connectivity.currentlyOnline() && _state.value !is UpdateState.Downloading) {
-                val r = check()
-                val wifi = !connectivity.isMetered()
-                if (r is UpdateState.Available && (s.appUpdateMode == UpdateMode.DOWNLOAD_ANY || s.appUpdateMode == UpdateMode.DOWNLOAD_WIFI && wifi)) download()
+            val mode = settings.current().appUpdateMode
+            val previous = _state.value
+            if (mode == UpdateMode.OFF) {
+                _downloadOffer.value = null
+            } else if (connectivity.currentlyOnline()) {
+                val update = if (previous is UpdateState.Available) previous else check() as? UpdateState.Available
+                if (update != null) {
+                    val version = update.manifest.versionCode
+                    val (present, sleeping) = presence()
+                    val declined = launchPreferences.getInt("declined_download", 0) == version
+                    if (!declined && sleeping && !present &&
+                        (mode == UpdateMode.DOWNLOAD_ANY || !connectivity.isMetered())
+                    ) {
+                        download()
+                    } else {
+                        _downloadOffer.value = version.takeIf { present && !sleeping && !declined }
+                    }
+                }
             }
-            delay(60 * 60_000L)
+            delay(120_000L)
         }
     }
 

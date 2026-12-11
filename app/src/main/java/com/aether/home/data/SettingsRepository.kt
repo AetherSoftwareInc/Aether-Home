@@ -50,6 +50,8 @@ const val DEFAULT_NEWS_FEED = "https://www.tagesschau.de/infoservices/alle-meldu
 
 data class AppSettings(
     val acceptedLegalVersion: Int = 0,
+    val betaSetupVersion: Int = 0,
+    val recognitionLanguage: String = "de-DE",
     val powerChoice: PowerChoice = PowerChoice.AUTO,
     val wakeWordEnabled: Boolean = false,
     val wakeWordProfile: String = "",
@@ -172,6 +174,8 @@ class SettingsRepository(private val context: Context) {
 
     /** Schlüssel NIE umbenennen (siehe SettingsMigrations) – nur neue ergänzen. */
     private object Keys {
+        val BETA_SETUP = intPreferencesKey("beta_setup_version")
+        val RECOGNITION_LANGUAGE = stringPreferencesKey("recognition_language")
         val LEGAL = intPreferencesKey("legal_version")
         val POWER = stringPreferencesKey("power_choice")
         val WAKE_ENABLED = booleanPreferencesKey("wake_enabled")
@@ -254,6 +258,8 @@ class SettingsRepository(private val context: Context) {
         .map { p ->
             val d = AppSettings()
             AppSettings(
+                betaSetupVersion = p[Keys.BETA_SETUP] ?: 0,
+                recognitionLanguage = p[Keys.RECOGNITION_LANGUAGE] ?: d.recognitionLanguage,
                 acceptedLegalVersion = p[Keys.LEGAL] ?: d.acceptedLegalVersion,
                 powerChoice = p.enum(Keys.POWER, d.powerChoice),
                 wakeWordEnabled = p[Keys.WAKE_ENABLED] ?: d.wakeWordEnabled,
@@ -328,6 +334,10 @@ class SettingsRepository(private val context: Context) {
         .distinctUntilChanged()
 
     suspend fun current(): AppSettings = settings.first()
+
+    suspend fun setRecognitionLanguage(tag: String) = edit { it[Keys.RECOGNITION_LANGUAGE] = tag }
+
+    suspend fun finishBetaSetup(version: Int) = edit { it[Keys.BETA_SETUP] = version }
 
     suspend fun setLegalAccepted(version: Int) = edit { it[Keys.LEGAL] = version }
     suspend fun setPowerChoice(choice: PowerChoice) = edit { it[Keys.POWER] = choice.name }

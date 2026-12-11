@@ -110,11 +110,11 @@ class PresenceController(
      */
     suspend fun <T> withCameraReleased(block: suspend () -> T): T {
         val wasRunning = _ui.value.running
-        if (wasRunning) {
-            context.stopService(Intent(context, PresenceService::class.java))
-            kotlinx.coroutines.delay(400)
-        }
         try {
+            if (wasRunning) {
+                context.stopService(Intent(context, PresenceService::class.java))
+                kotlinx.coroutines.delay(400)
+            }
             return block()
         } finally {
             if (wasRunning && config.enabled) start()

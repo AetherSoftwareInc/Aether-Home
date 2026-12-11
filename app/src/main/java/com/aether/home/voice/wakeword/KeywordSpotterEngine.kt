@@ -23,6 +23,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
@@ -43,7 +44,7 @@ class KeywordSpotterEngine(private val context: Context) {
 
     /** Unterscheidet den tatsächlichen Medienausgang von bloß verbundenen Geräten. */
     @OptIn(kotlinx.coroutines.FlowPreview::class)
-    internal val playbackMode = flow {
+    private val playbackModes = flow {
         val attributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build()
         while (currentCoroutineContext().isActive) {
             val mode = if (!audioManager.isMusicActive) WakeAudio.QUIET else {
@@ -58,8 +59,18 @@ class KeywordSpotterEngine(private val context: Context) {
     }.distinctUntilChanged()
         // Kurzes Flackern (Titelwechsel, Bluetooth-Puffer) darf den Spotter nicht neu starten:
         // jeder Neustart öffnet das Mikrofon neu und schneidet ein gerade gesprochenes Wort ab.
-        .debounce(4_000)
-        .distinctUntilChanged()
+
+
+    @OptIn(kotlinx.coroutines.FlowPreview::class)
+    internal val playbackMode = flow {
+        var initial = true
+        emitAll(playbackModes.debounce {
+            if (initial) {
+                initial = false
+                0L
+            } else 4_000L
+        }.distinctUntilChanged())
+    }
 
     /** Bevorzugtes Mikrofon (Box-Modus: immer das eingebaute, siehe AudioRouter). */
     @Volatile var preferredInput: () -> android.media.AudioDeviceInfo? = { null }

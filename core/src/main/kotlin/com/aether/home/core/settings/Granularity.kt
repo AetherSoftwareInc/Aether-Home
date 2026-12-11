@@ -44,9 +44,9 @@ enum class AutomationLevel(val label: String, val description: String) {
 
 enum class UpdateMode(val label: String) {
     OFF("Aus"),
-    NOTIFY("Nur prüfen & melden"),
-    DOWNLOAD_WIFI("Automatisch laden (WLAN)"),
-    DOWNLOAD_ANY("Automatisch laden (jede Verbindung)"),
+    NOTIFY("Fragen · im Ruhemodus über WLAN laden"),
+    DOWNLOAD_WIFI("Ruhemodus · WLAN"),
+    DOWNLOAD_ANY("Ruhemodus · jede Verbindung"),
 }
 
 enum class ConnectorUpdateMode(val label: String) {

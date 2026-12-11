@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.withTimeoutOrNull
 import com.aether.home.core.ai.ConversationEnd
 import com.aether.home.core.ai.FastPath
@@ -39,8 +40,6 @@ import com.aether.home.core.routines.SystemStep
 import com.aether.home.core.tools.DeviceVoiceCommands
 import com.aether.home.update.UpdateState
 import kotlinx.coroutines.async
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 
 enum class AssistantStatus { IDLE, LISTENING, THINKING, SPEAKING }
 
@@ -66,6 +65,19 @@ data class PermissionRequest(val permission: String, val reason: String, val ret
  *   ob sofort ausgeführt oder erst bestätigt wird. Nachrichten/E-Mails IMMER mit Bestätigung.
  */
 class AssistantViewModel(private val c: AppContainer) : ViewModel() {
+
+    private val _faceEnrollment = MutableStateFlow<String?>(null)
+    val faceEnrollment: StateFlow<String?> = _faceEnrollment.asStateFlow()
+
+    fun finishFaceEnrollment(saved: Boolean) {
+        val name = _faceEnrollment.value ?: return
+        _faceEnrollment.value = null
+        if (saved) viewModelScope.launch { reply("Gesicht für $name gespeichert.") }
+    }
+
+    private val introduction = Regex(
+        """(?iu)^ich (?:bin|heiße|heisse) ([\p{L}][\p{L}'’-]*(?: [\p{L}][\p{L}'’-]*){0,2})$""",
+    )
 
     private var nextId = 1L
     private val _messages = MutableStateFlow(
@@ -109,15 +121,26 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
     private val _unlockRequest = MutableStateFlow(false)
     val unlockRequest: StateFlow<Boolean> = _unlockRequest.asStateFlow()
 
+    private var announcedUpdateVersion: Int? = null
+
     init {
         viewModelScope.launch {
-            c.updater.state.map { it is UpdateState.Downloading }.distinctUntilChanged().collect { downloading ->
-                if (downloading) endConversation()
+            combine(c.updater.downloadOffer, _status, c.settings.settings, _faceEnrollment) { offer, status, settings, face ->
+                offer?.takeIf { status == AssistantStatus.IDLE && settings.betaSetupVersion > 0 && face == null }
+            }.collect { version ->
+                if (version != null && version != announcedUpdateVersion && _pending.value == null &&
+                    awaiting == null && awaitingSkill == null && !awaitingRadio && !c.householdAssistant.isAwaiting &&
+                    !c.updater.interactionBlocked && c.presence.ui.value.present && !c.presence.ui.value.sleeping
+                ) {
+                    announcedUpdateVersion = version
+                    reply("Es ist ein Update verfügbar. Soll ich es runterladen?")
+                }
             }
         }
         viewModelScope.launch {
             c.wakeWord.events.collect { event ->
-                if (c.updater.interactionBlocked) return@collect
+                if (c.updater.interactionBlocked || _faceEnrollment.value != null) return@collect
+                if (c.settings.current().betaSetupVersion == 0) return@collect
                 // Barge-In per Stimme: „Aether“ während Aether spricht unterbricht sofort (abschaltbar).
                 if (_status.value == AssistantStatus.SPEAKING && !c.settings.current().bargeInByVoice) return@collect
                 c.idle.onUserActivity() // beendet ggf. den Bildschirmschoner
@@ -284,6 +307,35 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
     /** Verarbeitet eine Eingabe. Gibt true zurück, wenn das Gespräch damit beendet wurde. */
     private suspend fun process(clean: String, fromVoice: Boolean, allowSplit: Boolean = true): Boolean {
         val settings = c.settings.current()
+        val wake = c.wakeWord.profile.value.wakeWord
+        val intro = clean.trimEnd('.', '!', '?').let { text ->
+            if (text.startsWith(wake, ignoreCase = true)) text.drop(wake.length).trimStart(' ', ',') else text
+        }
+        val name = introduction.matchEntire(intro)?.groupValues?.get(1)
+        if (name != null && name.length <= 48 &&
+            (fromVoice || intro.startsWith("ich hei", ignoreCase = true)) &&
+            name.substringBefore(' ').lowercase() !in setOf("müde", "krank", "hungrig", "durstig", "traurig", "fertig", "wach", "da", "hier", "bereit", "wieder", "zu", "ein", "eine", "nicht", "glücklich", "sauer")
+        ) {
+            if (settings.privacyMode || c.guestMode) reply("In diesem Modus ist die Gesichtsspeicherung gesperrt.")
+            else {
+                _faceEnrollment.value = name
+                reply("Okay, ich merke mir dein Gesicht für $name, wenn du den Scan bestätigst.")
+            }
+            return true
+        }
+        val response = com.aether.home.core.tools.DeviceVoiceCommands.normalize(clean, wake)
+        val offer = c.updater.downloadOffer.value
+        if (offer != null && offer == announcedUpdateVersion && _pending.value == null &&
+            awaiting == null && awaitingSkill == null && !awaitingRadio && !c.householdAssistant.isAwaiting
+        ) {
+            val accepted = response in confirmWords || response in setOf("runterladen", "herunterladen", "ja herunterladen", "ja runterladen")
+            val declined = cancelWords.any { it == response }
+            if ((accepted || declined) && c.updater.answerDownloadOffer(offer, accepted)) {
+                announcedUpdateVersion = null
+                reply(if (accepted) "Ich lade das Update herunter." else "Okay, ich lade es nicht herunter.")
+                return true
+            }
+        }
         val isAnswer = (confirmWords + cancelWords).any { clean.equals(it, ignoreCase = true) }
         if (allowSplit && !isAnswer) queuedParts = emptyList()
         // Mehrere Befehle in einem Satz – nur wenn jeder Teil lokal sicher erkannt wird.

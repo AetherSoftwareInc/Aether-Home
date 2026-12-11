@@ -325,11 +325,11 @@ class WakeWordController(
         val offlineOnly = settings.current().aiLocalOnly
         val input = audioRouter?.commandInput()
         return kotlinx.coroutines.withTimeoutOrNull(if (input == null) 25_000L else 16_000L) {
-            listenOnce(offlineOnly, input)
+            listenOnce(offlineOnly, input, settings.current().recognitionLanguage)
         } ?: ListenResult.Failed(SpeechRecognizer.ERROR_SPEECH_TIMEOUT)
     }
 
-    private suspend fun listenOnce(offlineOnly: Boolean, input: android.media.AudioDeviceInfo?): ListenResult = withContext(Dispatchers.Main) {
+    private suspend fun listenOnce(offlineOnly: Boolean, input: android.media.AudioDeviceInfo?, language: String): ListenResult = withContext(Dispatchers.Main) {
         suspendCancellableCoroutine { cont ->
             val finished = AtomicBoolean(false)
             fun finish(result: ListenResult) {
@@ -340,7 +340,7 @@ class WakeWordController(
                     finish(if (alternatives.isEmpty()) ListenResult.Failed(SpeechRecognizer.ERROR_NO_MATCH) else ListenResult.Heard(alternatives))
 
                 override fun onError(code: Int) = finish(ListenResult.Failed(code))
-            }, offlineOnly = offlineOnly, input = input)
+            }, languageTag = language, offlineOnly = offlineOnly, input = input)
             cont.invokeOnCancellation { mainHandler.post { source.cancel(token) } }
         }
     }

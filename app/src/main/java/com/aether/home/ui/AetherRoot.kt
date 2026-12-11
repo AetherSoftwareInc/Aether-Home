@@ -22,10 +22,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aether.home.di.AppContainer
@@ -72,6 +68,7 @@ fun AetherRoot(container: AppContainer) {
     val ringing by container.household.ringing.collectAsStateWithLifecycle()
     val vm: com.aether.home.assistant.AssistantViewModel =
         androidx.lifecycle.viewmodel.compose.viewModel(factory = com.aether.home.assistant.AssistantViewModel.factory(container))
+    val faceEnrollment by vm.faceEnrollment.collectAsStateWithLifecycle()
     val assistantStatus by vm.status.collectAsStateWithLifecycle()
     val chooserRequested by container.deviceMode.chooserRequested.collectAsStateWithLifecycle()
     val answerCard by container.proactive.card.collectAsStateWithLifecycle()
@@ -103,16 +100,7 @@ fun AetherRoot(container: AppContainer) {
                 MiniDashboard()
             } else LandscapeOnly(allowPortrait = settings?.deviceMode == com.aether.home.core.ai.DeviceMode.MOBILE) {
                 Box(
-                    Modifier.fillMaxSize().background(AetherColors.Background)
-                        // Barge-In: ein Tipp irgendwo, während Aether spricht/nachdenkt → sofort still und zuhören.
-                        // Der Tipp wird nur beobachtet, nicht verbraucht – Knöpfe funktionieren weiter.
-                        .pointerInput(Unit) {
-                            awaitEachGesture {
-                                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                                val st = vm.status.value
-                                if (st == com.aether.home.assistant.AssistantStatus.SPEAKING || st == com.aether.home.assistant.AssistantStatus.THINKING) vm.bargeIn()
-                            }
-                        },
+                    Modifier.fillMaxSize().background(AetherColors.Background),
                 ) {
                     val s = settings
                     if (s != null) {
@@ -135,6 +123,10 @@ fun AetherRoot(container: AppContainer) {
                         }
                         val scope = rememberCoroutineScope()
                         val needsConsent = s.acceptedLegalVersion < LegalTexts.VERSION
+                        val needsBetaSetup = !needsConsent && s.betaSetupVersion < com.aether.home.ui.onboarding.BetaSetupVersion
+                        LaunchedEffect(s.privacyMode, s.guestMode) {
+                            if (s.privacyMode || s.guestMode) vm.finishFaceEnrollment(false)
+                        }
 
                         val mobile = s.deviceMode == com.aether.home.core.ai.DeviceMode.MOBILE
                         val route = when {
@@ -276,7 +268,7 @@ fun AetherRoot(container: AppContainer) {
                         if (!showingUpdate) com.aether.home.ui.home.AssistantLightBar(assistantStatus, Modifier.align(androidx.compose.ui.Alignment.BottomCenter))
 
                         // Betriebsmodus: beim ersten Start fragen, später über das Menü.
-                        if (!needsConsent && (s.deviceMode == null || chooserRequested)) {
+                        if (!needsConsent && !needsBetaSetup && (s.deviceMode == null || chooserRequested)) {
                             val hw = remember { com.aether.home.ai.Hardware.info(context) }
                             val cameraLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
                                 androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
@@ -297,10 +289,19 @@ fun AetherRoot(container: AppContainer) {
                         }
 
                         // Einmaliger Assistent für Systemfreigaben (Device Admin, Overlay, Akku …) nach der Moduswahl.
-                        if (!needsConsent && s.deviceMode != null && !chooserRequested && !s.systemWizardDone) {
+                        if (!needsConsent && !needsBetaSetup && s.deviceMode != null && !chooserRequested && !s.systemWizardDone) {
                             com.aether.home.ui.settings.SystemWizardDialog(onDone = { container.appScope.launch { container.settings.setSystemWizardDone(true) } })
                         }
 
+                        if (needsBetaSetup && !updatingApp && !updatedLaunch) {
+                            com.aether.home.ui.onboarding.BetaSetupDialog(container, s)
+                        } else if (!needsConsent && !updatingApp && !updatedLaunch && !s.privacyMode && !s.guestMode) {
+                            faceEnrollment?.let { name ->
+                                com.aether.home.ui.onboarding.FaceEnrollmentDialog(container, name) { saved ->
+                                    vm.finishFaceEnrollment(saved)
+                                }
+                            }
+                        }
                         // Timer/Wecker/Erinnerung klingelt: über allem (auch über Schoner und Ruhemodus).
                         if (!needsConsent) RingingOverlay()
 

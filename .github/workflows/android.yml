@@ -15,7 +15,7 @@ jobs:
       - name: Versionsnummer festlegen
         run: |
           echo "VERSION_CODE=$((203 + ${{ github.run_number }}))" >> "$GITHUB_ENV"
-          echo "VERSION_NAME=0.9.41" >> "$GITHUB_ENV"
+          echo "VERSION_NAME=0.9.42" >> "$GITHUB_ENV"
       # Das Repo nutzt SHA-256-Objekte; actions/checkout unterstuetzt das nicht,
       # ein normales git clone erkennt das Format automatisch.
       - name: Checkout (SHA-256-Repo)
@@ -133,7 +133,7 @@ jobs:
           cat > dist/update.json <<EOF
           {"versionCode": $VERSION_CODE, "versionName": "$VERSION_NAME", "apk": "$APK", "sha256": "$SHA",
            "sizeBytes": $SIZE, "minSdk": 26, "signing": "$SIGNING",
-           "notes": ["Mehrere Befehle in einem Satz", "Gleichmäßigere Lautstärke und sanftere Weckrampe", "Neue Skills: WebUntis-Stundenplan, Musikerkennung, Spotify mit eigenem Konto"]}
+           "notes": ["Einrichtungsassistent mit Sprachwahl und Mikrofontest", "Lokaler Gesichts-Scan mit Bestätigung", "Update-Hinweis und Download im leeren Raum, Installation per Bestätigung"]}
           EOF
           ls -la dist
           cat dist/update.json
