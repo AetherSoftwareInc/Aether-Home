@@ -38,6 +38,8 @@ data class BriefingInput(
     val notes: List<String> = emptyList(),
     val departures: List<String> = emptyList(),
     val nextAlarm: String? = null,
+    /** Stundenplan heute (WebUntis), schon als Satz. */
+    val school: String? = null,
 )
 
 object MorningBriefing {
@@ -64,6 +66,7 @@ object MorningBriefing {
             1 -> append(" Dein Termin heute: ").append(input.events[0].ensureDot())
             else -> append(" Du hast heute ${input.events.size} Termine, der erste: ").append(input.events[0].ensureDot())
         }
+        input.school?.takeIf { it.isNotBlank() }?.let { append(' ').append(it.trim().ensureDot()) }
         if (input.reminders.isNotEmpty()) {
             append(if (input.reminders.size == 1) " Erinnerung: " else " ${input.reminders.size} Erinnerungen, zuerst: ")
             append(input.reminders[0].ensureDot())
@@ -79,6 +82,7 @@ object MorningBriefing {
     fun cardLines(input: BriefingInput): List<String> = buildList {
         input.weather?.let { add("☀ $it") }
         input.events.take(4).forEach { add("📅 $it") }
+        input.school?.takeIf { it.isNotBlank() }?.let { add("🎒 $it") }
         input.reminders.take(2).forEach { add("⏰ $it") }
         input.notes.take(2).forEach { add("📝 $it") }
         if (input.shoppingCount > 0) add("🛒 ${input.shoppingCount} auf der Einkaufsliste")

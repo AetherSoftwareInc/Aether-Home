@@ -76,6 +76,7 @@ class ProactiveController(
 
     fun start() {
         scope.launch { settings.settings.map { it.answerCards }.distinctUntilChanged().collect { cardsEnabled = it; if (!it) _card.value = null } }
+        scope.launch { eveningSchoolLoop() }
         // Morgen-Briefing bei erkannter Ankunft/Bewegung
         scope.launch {
             presence.arrivals.collect { maybeGreet() }
@@ -140,6 +141,7 @@ class ProactiveController(
             notes = household.state.value.notes.takeLast(2).reversed().map { it.text },
             departures = departures(),
             nextAlarm = household.nextAlarm()?.second?.format(TIME),
+            school = schoolToday(),
         )
         val now = LocalTime.now()
         val text = MorningBriefing.compose(now, input)
@@ -173,6 +175,45 @@ class ProactiveController(
             .map { "${it.first.format(TIME)} ${it.second}" }
     }
 
+    /** WebUntis eingerichtet, eingeschaltet und nicht im Privatsphäremodus? */
+    private suspend fun schoolReady(key: String): Boolean {
+        val c = connectors.get(WEBUNTIS) ?: return false
+        if (!c.state.enabled || c.setting("username").isBlank() || c.setting("password").isBlank()) return false
+        if (settings.current().privacyMode) return false
+        return c.setting(key) != "false" && c.setting(key) != "off"
+    }
+
+    /** Stundenplan heute fürs Morgen-Briefing (nur Schultage). */
+    private suspend fun schoolToday(): String? {
+        if (!schoolReady("in_briefing")) return null
+        val r = withTimeoutOrNull(10_000) { executor().execute(WEBUNTIS, "timetable", mapOf("_input" to "heute"), DetailLevel.BRIEF) }
+        return (r as? ActionResult.Done)?.message?.takeUnless { "keinen Unterricht" in it }
+    }
+
+    /** Am Vorabend: Schulsachen für morgen ansagen (Uhrzeit aus dem WebUntis-Skill, „aus“ = nie). */
+    private suspend fun eveningSchoolLoop() {
+        var lastDay: LocalDate? = null
+        while (true) {
+            val at = connectors.get(WEBUNTIS)?.setting("evening")?.let { com.aether.home.core.display.NightDisplaySchedule.parseTime(it) }
+            val now = LocalDateTime.now()
+            if (at == null) { kotlinx.coroutines.delay(15 * 60_000L); continue }
+            val target = now.toLocalDate().atTime(at)
+            if (now.isBefore(target)) {
+                kotlinx.coroutines.delay(java.time.Duration.between(now, target).toMillis().coerceAtMost(15 * 60_000L).coerceAtLeast(1_000))
+                continue
+            }
+            // Bis zu 30 min nach der Zeit noch ansagen (z. B. wenn das Gerät gerade schlief), aber nur einmal am Tag.
+            if (lastDay != now.toLocalDate() && now.isBefore(target.plusMinutes(30)) && schoolReady("evening")) {
+                lastDay = now.toLocalDate()
+                val r = withTimeoutOrNull(10_000) { executor().execute(WEBUNTIS, "materials", mapOf("_input" to "morgen"), DetailLevel.BRIEF) }
+                (r as? ActionResult.Done)?.message?.takeUnless { "keinen Unterricht" in it }?.let {
+                    _events.tryEmit(ProactiveEvent.Say("Für die Schule: $it"))
+                }
+            }
+            kotlinx.coroutines.delay(15 * 60_000L)
+        }
+    }
+
     /** Abfahrten nur, wenn der ÖPNV-Konnektor installiert/aktiv und eingerichtet ist. */
     private suspend fun departures(): List<String> {
         val c = connectors.get(TRANSIT) ?: return emptyList()
@@ -183,6 +224,7 @@ class ProactiveController(
 
     companion object {
         const val TRANSIT = "aether.transit"
+        const val WEBUNTIS = "aether.webuntis"
         private val TIME = DateTimeFormatter.ofPattern("HH:mm")
         private val DAY = DateTimeFormatter.ofPattern("EEEE, d. MMMM", java.util.Locale.GERMAN)
     }
