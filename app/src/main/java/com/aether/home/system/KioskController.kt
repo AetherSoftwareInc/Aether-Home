@@ -71,12 +71,14 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val container = (context.applicationContext as AetherApp).container
         container.household.rescheduleAll()
-        if (intent.action != Intent.ACTION_BOOT_COMPLETED && intent.action != "android.intent.action.QUICKBOOT_POWERON") return
+        val replaced = intent.action == Intent.ACTION_MY_PACKAGE_REPLACED
+        if (!replaced && intent.action != Intent.ACTION_BOOT_COMPLETED && intent.action != "android.intent.action.QUICKBOOT_POWERON") return
         val pending = goAsync()
         CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
             try {
                 val s = container.settings.current()
-                if (s.autostartOnBoot && s.acceptedLegalVersion > 0 && container.kiosk.canAutostart()) {
+                // Nach einem Update öffnet sich Aether immer wieder von selbst (wenn Android es erlaubt).
+                if ((replaced || s.autostartOnBoot) && s.acceptedLegalVersion > 0 && container.kiosk.canAutostart()) {
                     container.kiosk.launchDashboard()
                 }
             } finally {

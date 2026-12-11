@@ -46,7 +46,7 @@ sealed interface UpdateState {
 }
 
 val UpdateState.blocksInteraction: Boolean
-    get() = this is UpdateState.Downloading || this is UpdateState.Installing
+    get() = this is UpdateState.Installing // Beim Herunterladen bleibt das Gerät nutzbar
 
 /**
  * AUTO-UPDATE der Haupt-App über GitHub Releases.
@@ -93,7 +93,7 @@ class AppUpdater(
 
     suspend fun check(): UpdateState {
         val previous = _state.value
-        if (previous.blocksInteraction || previous is UpdateState.Checking ||
+        if (previous.blocksInteraction || previous is UpdateState.Downloading || previous is UpdateState.Checking ||
             previous is UpdateState.ReadyToInstall || previous is UpdateState.NeedsInstallPermission ||
             !_state.compareAndSet(previous, UpdateState.Checking)) return _state.value
         if (!connectivity.currentlyOnline()) return UpdateState.Error("Offline – Update-Prüfung später").also { _state.value = it }
