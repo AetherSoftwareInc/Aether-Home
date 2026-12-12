@@ -195,7 +195,7 @@ class AppContainer(app: Application) {
         nightDisplay.reschedule()
         cloud.start()
         focus.start()
-        ai.memoryContext = { if (guestMode) "" else memory.context() }
+        ai.memoryContext = { request -> if (guestMode) "" else memory.context(request) }
         appScope.launch { settings.settings.map { it.guestMode }.distinctUntilChanged().collect { guestMode = it } }
         proactive.start()
         fileShare.cleanup()

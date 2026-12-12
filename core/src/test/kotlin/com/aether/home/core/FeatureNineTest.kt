@@ -29,6 +29,23 @@ class FeatureNineTest {
     private val matcher = CommandMatcher(all.flatMap { m -> m.actions.flatMap { a -> a.utterances.map { CommandMatcher.Entry(m.id, a.id, it) } } })
     private fun hit(s: String) = matcher.match(s)?.let { it.connectorId + "/" + it.actionId }
 
+    @Test fun birthdayMemoryIsScopedToPersonalRequests() {
+        val record = MemoryCommand.Remember("mein Geburtstag", "7. Dezember")
+        assertEquals(record, MiniMemory.parse("Ich hab am 7. Dezember Geburtstag."))
+        assertEquals(MemoryCommand.Remember("mein Geburtstag", "7 dec"), MiniMemory.parse("Ich habe am 7 dec Geburtstag"))
+        assertEquals(MemoryCommand.Recall("mein Geburtstag", false), MiniMemory.parse("Wann habe ich Geburtstag?"))
+        assertNull(MiniMemory.parse("Meine Schwester hat am 7. Dezember Geburtstag"))
+        val facts = MiniMemory.upsert(emptyList(), record.label, record.value, 1)!!.first
+        assertEquals("", MiniMemory.context(facts, "Erzähl mir einen Witz."))
+        assertEquals("", MiniMemory.context(facts, "Was ist ein Geburtstag?"))
+        assertEquals("", MiniMemory.context(facts, "Was soll ich meiner Schwester zum Geburtstag schenken?"))
+        assertEquals("mein Geburtstag: 7. Dezember", MiniMemory.context(facts, "Wie viele Tage bis zu meinem Geburtstag?"))
+        assertNull(MiniMemory.find(facts, "Geburtstag meiner Schwester"))
+        val corrected = MiniMemory.upsert(facts, "mein Geburtstag", "8. Dezember", 2)!!.first
+        assertEquals(1, corrected.size)
+        assertEquals("8. Dezember", MiniMemory.find(corrected, "mein Geburtstag")?.value)
+    }
+
     @Test fun miniMemoryParsing() {
         assertEquals(MemoryCommand.Remember("das WLAN von Oma", "Fritzbox 7590"), MiniMemory.parse("Merk dir das WLAN von Oma: Fritzbox 7590"))
         assertEquals(MemoryCommand.Remember("mein Parkplatz", "Ebene 3, Platz 41"), MiniMemory.parse("Merk dir mein Parkplatz ist Ebene 3, Platz 41"))

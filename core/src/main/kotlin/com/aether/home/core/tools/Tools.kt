@@ -31,12 +31,26 @@ object MiniMemory {
     private val forget = Regex("^(?:vergiss|lösche|loesche|entferne) (?:bitte )?(?:was du (?:dir )?(?:über|ueber|zu) )?(.{1,65}?)(?: gemerkt hast)?(?: aus (?:dem|deinem) (?:gedächtnis|gedaechtnis|memory))?[.!]?$", RegexOption.IGNORE_CASE)
     private val listAll = Regex("^(?:was hast du dir (?:alles )?gemerkt|zeig (?:mir )?(?:dein|das) (?:gedächtnis|gedaechtnis|mini-memory|memory)|was weißt du über mich|was weisst du ueber mich)[?.!]?$", RegexOption.IGNORE_CASE)
 
+    private val date = """((?:[1-9]|[12][0-9]|3[01])\.?(?:\s+|(?<=\.))(?:jan(?:uar)?|feb(?:ruar)?|märz|maerz|mär|mrz|apr(?:il)?|mai|jun(?:i)?|jul(?:i)?|aug(?:ust)?|sep(?:t(?:ember)?)?|okt(?:ober)?|nov(?:ember)?|de[cz](?:ember)?))"""
+    private val birthdayStatement = Regex(
+        """^(?:ich (?:hab|habe) am $date geburtstag|mein geburtstag ist am $date)$""",
+        RegexOption.IGNORE_CASE,
+    )
+
     /** Was niemals gespeichert wird (Zugangsdaten, Karten-/Kontonummern). */
     private val secret = Regex("(passwort|passwörter|kennwort|pin\\b|pin-|puk|\\btan\\b|token|geheimzahl|zugangsdaten|api[- ]?key|iban|kreditkarte|cvv|sicherheitscode)", RegexOption.IGNORE_CASE)
     private val longNumber = Regex("\\d[\\d\\s-]{14,}\\d")
 
     fun parse(input: String): MemoryCommand? {
         val t = input.trim().trimEnd('.', '!')
+        val statement = t.replace(Regex("^(?:merk|merke) dir,? (?:bitte )?(?:dass )?", RegexOption.IGNORE_CASE), "")
+        birthdayStatement.matchEntire(statement)?.let { match ->
+            val value = match.groupValues.drop(1).first { it.isNotBlank() }
+            return MemoryCommand.Remember("mein Geburtstag", value)
+        }
+        if (Regex("^(?:wann habe? ich geburtstag|wann ist mein geburtstag)[?]?$", RegexOption.IGNORE_CASE).matches(t)) {
+            return MemoryCommand.Recall("mein Geburtstag", strict = false)
+        }
         if (listAll.matches(t)) return MemoryCommand.ListAll
         remember.matchEntire(t)?.let { m -> return MemoryCommand.Remember(m.groupValues[1].trim(), m.groupValues[2].trim().trimEnd('.')) }
         rememberFree.matchEntire(t)?.let { m -> return MemoryCommand.Remember("", m.groupValues[1].trim()) }
@@ -72,7 +86,7 @@ object MiniMemory {
         return (listOf(fact) + rest).take(MAX_FACTS) to fact
     }
 
-    /** Bester Treffer: exakter Schlüssel, sonst größte Wortüberschneidung (mind. die Hälfte der Suchwörter). */
+    /** Exakter Schlüssel oder vollständiger Treffer aller Suchwörter. */
     fun find(facts: List<MemoryFact>, query: String): MemoryFact? {
         val k = key(query)
         if (k.isBlank()) return null
@@ -81,16 +95,27 @@ object MiniMemory {
         return facts.map { f ->
             val words = (f.key + " " + key(f.value)).split(' ').map { StoreSearch.stem(it) }.toSet()
             f to q.count { it in words }
-        }.filter { (_, n) -> n * 2 >= q.size && n > 0 }.maxByOrNull { it.second }?.first
+        }.firstOrNull { (_, n) -> n == q.size }?.first
     }
 
     fun answer(f: MemoryFact): String =
         if (f.label.isBlank() || StoreSearch.fold(f.value).startsWith(StoreSearch.fold(f.label))) "Du hast mir gesagt: ${f.value}."
         else "${f.label.replaceFirstChar { it.uppercase() }}: ${f.value}."
 
-    /** Kurzer Kontext für die KI (nur Labels+Werte, max. [max] Fakten). */
-    fun context(facts: List<MemoryFact>, max: Int = 15): String =
-        facts.take(max).joinToString("; ") { if (it.label.isBlank()) it.value else "${it.label}: ${it.value}" }
+    /** Kleine, explizit zur Frage passende Auswahl statt aller gespeicherten Fakten. */
+    fun context(facts: List<MemoryFact>, request: String): String {
+        val folded = StoreSearch.fold(request)
+        val query = " ${key(request)} "
+        return facts.asSequence().filter { fact ->
+            val label = key(fact.label)
+            val personal = StoreSearch.fold(fact.label).substringBefore(' ') in personalLabels
+            val personalQuery = " $folded "
+            label.isNotBlank() && " $label " in query &&
+                (!personal || personalLabels.any { " $it $label " in personalQuery })
+        }.take(3).joinToString("; ") { "${it.label}: ${it.value}" }
+    }
+
+    private val personalLabels = setOf("mein", "meine", "meinen", "meinem", "meiner", "meines", "unser", "unsere", "unseren", "unserem")
 }
 
 // ───────────── Fokus-Modus ─────────────

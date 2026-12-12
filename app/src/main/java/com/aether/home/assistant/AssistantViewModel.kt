@@ -283,7 +283,15 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
             append(ChatMessage.Role.NOTICE, verdict.userMessage)
             return
         }
-        append(ChatMessage.Role.USER, clean)
+        val wake = c.wakeWord.profile.value.wakeWord
+        val stripped = clean.replaceFirst(Regex("^" + Regex.escape(wake) + """[ ,:]+""", RegexOption.IGNORE_CASE), "")
+        val memory = com.aether.home.core.tools.MiniMemory.parse(stripped)
+        val localMemory = when (memory) {
+            null -> false
+            is com.aether.home.core.tools.MemoryCommand.Recall -> !memory.strict || (!c.guestMode && c.memory.find(memory.query) != null)
+            else -> true
+        }
+        append(ChatMessage.Role.USER, clean, includeInAiHistory = !localMemory)
         c.voice.stop()
         c.llm.cancel(); c.cloud.cancel()
 
@@ -497,7 +505,10 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
         if (offerSkill(resolved)) return false
         // „Wie lautet X?“ – nur beantworten, wenn wirklich etwas gemerkt ist; sonst normal weiter (KI).
         (com.aether.home.core.tools.MiniMemory.parse(resolved) as? com.aether.home.core.tools.MemoryCommand.Recall)?.let { q ->
-            if (!c.guestMode) c.memory.find(q.query)?.let { reply(com.aether.home.core.tools.MiniMemory.answer(it)); return false }
+            if (!c.guestMode && c.memory.find(q.query) != null) {
+                handleMemory(q)
+                return false
+            }
         }
         val aiActive = c.ai.available()
         c.brain.known(resolved, aiAvailable = aiActive)?.let { reply(it); return false }
@@ -529,7 +540,7 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
         val history = _messages.value
             .filter { it.role == ChatMessage.Role.USER || it.role == ChatMessage.Role.AETHER }
             .dropLast(1) // die aktuelle Eingabe
-            .filter { it.text != THINKING_TEXT }
+            .filter { it.includeInAiHistory && it.text != THINKING_TEXT }
             .takeLast(16)
             .map { com.aether.home.core.ai.Turn(it.role == ChatMessage.Role.USER, it.text) }
         // Kontext-Auflösung nur weitergeben, wenn sie etwas ergänzt hat – sonst die Originalfrage (natürlicher für das Modell).
@@ -876,12 +887,12 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
         reply(c.appScope.async { c.skills.recognize() }.await())
     }
 
-    private suspend fun reply(text: String, speak: Boolean = true) {
+    private suspend fun reply(text: String, speak: Boolean = true, includeInAiHistory: Boolean = true) {
         val safe = when (c.moderation.checkAssistantOutput(text)) {
             is ModerationVerdict.Blocked -> "Diese Antwort wurde vom Inhaltsfilter zurückgehalten."
             ModerationVerdict.Allowed -> text
         }
-        append(ChatMessage.Role.AETHER, safe)
+        append(ChatMessage.Role.AETHER, safe, includeInAiHistory = includeInAiHistory)
         lastReply = safe
         _status.value = AssistantStatus.IDLE
         if (speak) speak(safe)
@@ -1007,31 +1018,33 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
     // ───────────── 0.9: Mini-Memory, Fokus, Gäste-WLAN, Gastprofil ─────────────
 
     private suspend fun handleMemory(cmd: com.aether.home.core.tools.MemoryCommand) {
-        if (c.guestMode) { reply("Im Gastprofil merke ich mir nichts und gebe nichts Gemerktes heraus."); return }
+        lastUserResolved = null
+        suspend fun say(text: String) = reply(text, includeInAiHistory = false)
+        if (c.guestMode) { say("Im Gastprofil merke ich mir nichts und gebe nichts Gemerktes heraus."); return }
         val mm = com.aether.home.core.tools.MiniMemory
         when (cmd) {
             is com.aether.home.core.tools.MemoryCommand.Remember -> {
                 if (mm.isSecret(cmd.label) || mm.isSecret(cmd.value)) {
-                    reply("Passwörter, PINs oder Kontonummern speichere ich aus Sicherheitsgründen nicht.")
+                    say("Passwörter, PINs oder Kontonummern speichere ich aus Sicherheitsgründen nicht.")
                     return
                 }
                 val f = c.memory.remember(cmd.label, cmd.value)
-                reply(if (f == null) "Das kann ich mir leider nicht merken." else "Okay, gemerkt: ${if (f.label.isBlank() || f.label == f.value.take(f.label.length)) f.value else "${f.label}: ${f.value}"}.")
+                say(if (f == null) "Das kann ich mir leider nicht merken." else "Okay, gemerkt: ${if (f.label.isBlank() || f.label == f.value.take(f.label.length)) f.value else "${f.label}: ${f.value}"}.")
             }
             is com.aether.home.core.tools.MemoryCommand.Recall -> {
                 val f = c.memory.find(cmd.query)
-                reply(if (f != null) mm.answer(f) else "Dazu habe ich mir nichts gemerkt.")
+                say(if (f != null) mm.answer(f) else "Dazu habe ich mir nichts gemerkt.")
             }
             is com.aether.home.core.tools.MemoryCommand.Forget -> {
                 val f = c.memory.forget(cmd.query)
-                reply(if (f != null) "Vergessen: ${f.label.ifBlank { f.value }}." else "Dazu habe ich mir nichts gemerkt.")
+                say(if (f != null) "Vergessen: ${f.label.ifBlank { f.value }}." else "Dazu habe ich mir nichts gemerkt.")
             }
             com.aether.home.core.tools.MemoryCommand.ListAll -> {
                 val facts = c.memory.facts.value
-                if (facts.isEmpty()) { reply("Ich habe mir noch nichts gemerkt. Sag zum Beispiel: „Merk dir, der Müll kommt dienstags“."); return }
+                if (facts.isEmpty()) { say("Ich habe mir noch nichts gemerkt. Sag zum Beispiel: „Merk dir, der Müll kommt dienstags“."); return }
                 val lines = facts.take(12).map { if (it.label.isBlank()) it.value else "${it.label}: ${it.value}" }
                 c.proactive.showCard(com.aether.home.core.cards.AnswerCard.of(com.aether.home.core.cards.CardKind.INFO, "Gemerkt", "${facts.size} Einträge", lines))
-                reply("Ich habe mir ${facts.size} Dinge gemerkt – sie stehen auf dem Bildschirm.")
+                say("Ich habe mir ${facts.size} Dinge gemerkt – sie stehen auf dem Bildschirm.")
             }
         }
     }
@@ -1214,9 +1227,9 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
         }
     }
 
-    private fun append(role: ChatMessage.Role, text: String, action: ChatAction? = null) {
+    private fun append(role: ChatMessage.Role, text: String, action: ChatAction? = null, includeInAiHistory: Boolean = true) {
         // Verlauf begrenzen: konstanter Speicherbedarf, auch bei langem Betrieb als Wand-Display.
-        _messages.update { (it + ChatMessage(nextId++, role, text, action = action)).takeLast(MAX_HISTORY) }
+        _messages.update { (it + ChatMessage(nextId++, role, text, action = action, includeInAiHistory = includeInAiHistory)).takeLast(MAX_HISTORY) }
     }
 
     companion object {

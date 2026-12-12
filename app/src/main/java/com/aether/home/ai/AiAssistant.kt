@@ -94,10 +94,10 @@ class AiAssistant(
     }
 
     /** Mini-Memory („Merk dir …“) als kurzer Kontext; leer im Gastmodus (setzt der AppContainer). */
-    @Volatile var memoryContext: () -> String = { "" }
+    @Volatile var memoryContext: (String) -> String = { "" }
 
-    private fun memoryNote(maxChars: Int): String {
-        val m = runCatching { memoryContext() }.getOrDefault("").take(maxChars)
+    private fun memoryNote(input: String, maxChars: Int): String {
+        val m = runCatching { memoryContext(input) }.getOrDefault("").take(maxChars)
         return if (m.isBlank()) "" else "\nDas hat dir der Nutzer zum Merken gesagt (nur nutzen, wenn es passt): $m"
     }
 
@@ -143,7 +143,7 @@ class AiAssistant(
     ): Answer {
         val s = settings.current()
         val brief = s.detailLevel == DetailLevel.BRIEF
-        val system = SystemPrompt.build(now = nowText(), place = s.placeName, brief = brief, commands = true, abilities = abilities(cloudModel = true)) + memoryNote(2_000)
+        val system = SystemPrompt.build(now = nowText(), place = s.placeName, brief = brief, commands = true, abilities = abilities(cloudModel = true)) + memoryNote(input, 2_000)
         val turns = HistoryWindow.fit(history + Turn(true, input), maxChars = 12_000)
         val messages = buildList {
             add(com.aether.home.core.cloud.CloudMessage("system", system))
@@ -187,7 +187,7 @@ class AiAssistant(
             brief = s.detailLevel == DetailLevel.BRIEF,
             commands = model.commands,
             abilities = abilities(cloudModel = false),
-        ) + memoryNote(600)
+        ) + memoryNote(input, 600)
         val template = ChatTemplate.parse(s.aiTemplateOverride.ifBlank { model.template })
         val tuning = tuning(model)
         // Budget: ca. 3 Zeichen pro Token (Deutsch), Platz für System-Anweisung und Antwort lassen.

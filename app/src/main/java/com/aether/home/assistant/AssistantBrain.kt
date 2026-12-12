@@ -18,6 +18,7 @@ data class ChatMessage(
     val images: List<com.aether.home.media.ImageHit> = emptyList(),
     /** Optionaler Knopf unter der Nachricht (z. B. „Einrichten“). */
     val action: ChatAction? = null,
+    val includeInAiHistory: Boolean = true,
 ) {
     enum class Role { USER, AETHER, NOTICE }
 }
