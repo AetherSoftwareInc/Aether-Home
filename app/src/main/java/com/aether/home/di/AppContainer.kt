@@ -43,6 +43,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Zentrale Objekt-Erzeugung (manuelle DI). Lebt so lange wie der App-Prozess. */
 class AppContainer(app: Application) {
@@ -197,6 +198,19 @@ class AppContainer(app: Application) {
             com.aether.home.studio.StudioApi.handle(this, path, body, query)
         }
         link.start()
+        appScope.launch {
+            var lastMinute: java.time.LocalDateTime? = null
+            while (true) {
+                val now = java.time.LocalDateTime.now().withSecond(0).withNano(0)
+                if (now != lastMinute) {
+                    studio.workspace.read().schedules.lastOrNull { it.hour == now.hour && it.minute == now.minute && now.dayOfWeek.value in it.days }?.let {
+                        withContext(Dispatchers.IO) { studio.apply(it.theme, temporary = false) }
+                    }
+                    lastMinute = now
+                }
+                kotlinx.coroutines.delay(10_000)
+            }
+        }
         nightDisplay.reschedule()
         cloud.start()
         focus.start()

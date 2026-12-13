@@ -71,6 +71,7 @@ internal fun MobileDevicesScreen() {
     val link by c.link.ui.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var selected by remember { mutableStateOf<LinkPeer?>(null) }
+    var jobsPeer by remember { mutableStateOf<LinkPeer?>(null) }
     var remote by remember { mutableStateOf<LinkPeer?>(null) }
     var connecting by remember { mutableStateOf<String?>(null) }
     var connectNote by remember { mutableStateOf<String?>(null) }
@@ -123,6 +124,7 @@ internal fun MobileDevicesScreen() {
                         Button(onClick = { remote = peer }) { Text("Steuern") }
                         OutlinedButton(onClick = { selected = peer }) { Text("Gerät einstellen") }
                     }
+                    if (peer.settingsAllowed) TextButton(onClick = { jobsPeer = peer }) { Text("Aufträge") }
                     else Text("Aktiviere auf dem Dashboard „Geräteverwaltung vom Handy“ und suche erneut.",
                         style = MaterialTheme.typography.bodySmall, color = AetherColors.TextDim)
                 }
@@ -137,6 +139,7 @@ internal fun MobileDevicesScreen() {
         TextButton(onClick = { expert = !expert }) { Text(if (expert) "Erweitert ausblenden" else "Erweitert (Kopplungscode von Hand)") }
         if (expert) LinkPairingCard()
     }
+    jobsPeer?.let { peer -> com.aether.home.studio.StudioJobsDialog(c, peer) { jobsPeer = null } }
     selected?.let { peer -> LinkedDeviceDialog(peer, onClose = { selected = null }) }
 }
 

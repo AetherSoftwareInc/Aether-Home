@@ -144,12 +144,14 @@ function page(name) {
     $("page-title").textContent = {
         themes: "Theme-Editor",
         routines: "Routinen",
+        workspace: "Räume & Aufträge",
         skills: "Eigene Skills",
         device: "Gerät & Dateien"
     } [name];
     $("eyebrow").textContent = {
         themes: "DEIN RAUM. DEIN DESIGN.",
         routines: "EIN SATZ. DEIN ABLAUF.",
+        workspace: "",
         skills: "DEINE IDEEN FÜR AETHER.",
         device: "ALLES AN EINEM ORT."
     } [name];
@@ -238,6 +240,11 @@ function renderCanvas() {
 
 function widgetText(widget) {
     const date = new Date();
+    if (widget.kind === "timers") return (snapshot?.remote?.timers || []).map(timer => {
+        const left = Math.max(0, Math.floor((timer.endsAtMs - Date.now()) / 1000));
+        return (timer.label || "Timer") + " · " + Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0");
+    }).join("\n") || "Keine Timer aktiv";
+    if (widget.kind === "shopping") return (snapshot?.remote?.shopping || []).filter(item => !item.done).map(item => item.text).join("\n") || "Einkaufsliste";
     if (widget.kind === "clock") return date.toLocaleTimeString("de-DE", {
         hour: "2-digit",
         minute: "2-digit"
@@ -376,6 +383,8 @@ for (const [kind, label] of [
         ["clock", "Uhr"],
         ["date", "Datum"],
         ["weather", "Wetter"],
+    ["timers", "Laufende Timer"],
+    ["shopping", "Einkaufsliste"],
         ["music", "Wiedergabe"],
         ["text", "Eigener Text"],
         ["button", "Befehl-Kachel"]
@@ -572,11 +581,18 @@ $("json-input").onchange = async () => {
     try {
         const file = $("json-input").files[0];
         if (!file || file.size > 18 * 1024 * 1024) throw new Error("Projektdatei zu groß.");
-        const incoming = JSON.parse(await file.text());
+        const isPackage = file.name.toLowerCase().endsWith(".zip");
+        if (isPackage && file.size > 12 * 1024 * 1024) throw new Error("Community-Paket größer als 12 MB.");
+        const incoming = isPackage ? await api("package-import", {data: (await dataURL(file)).split(",")[1]})
+            : JSON.parse(await file.text());
         if (incoming.version !== 1 || !Array.isArray(incoming.theme?.widgets) || !Array.isArray(incoming.routines) || !Array.isArray(incoming.skills)) throw new Error("Ungültiges Studio-Projekt.");
         if (incoming.theme.widgets.length > 24 || incoming.routines.length > 30 || incoming.skills.length > 100) throw new Error("Projekt enthält zu viele Elemente.");
         for (const asset of Object.values(incoming.assets || {})) {
             if (!["jpg", "png", "mp4"].includes(asset.extension) || !/^data:(image\/(jpeg|png)|video\/mp4);base64,/.test(asset.data)) throw new Error("Ungültiger Hintergrund.");
+        }
+        if (isPackage) {
+            incoming.routines.forEach(routine => { routine.enabled = false; });
+            incoming.skills.forEach(manifest => { delete manifest.currentValues; });
         }
         project = incoming;
         project.assets ||= {};

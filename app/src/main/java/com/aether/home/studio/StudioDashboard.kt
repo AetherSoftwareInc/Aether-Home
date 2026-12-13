@@ -40,6 +40,7 @@ fun StudioDashboard(c: AppContainer, vm: AssistantViewModel, theme: StudioTheme,
     var now by remember { mutableStateOf(LocalDateTime.now()) }
     LaunchedEffect(Unit) { while (true) { now = LocalDateTime.now(); c.studio.expire(); delay(1000) } }
     val weather by c.weather.state.collectAsStateWithLifecycle()
+    val household by c.household.state.collectAsStateWithLifecycle()
     val music by c.nowPlaying.state.collectAsStateWithLifecycle()
     val transition = rememberInfiniteTransition(label = "studio")
     val drift by transition.animateFloat(0f, 1f, infiniteRepeatable(tween(16000), RepeatMode.Reverse), label = "ambient")
@@ -80,6 +81,12 @@ fun StudioDashboard(c: AppContainer, vm: AssistantViewModel, theme: StudioTheme,
                 "clock" -> now.format(DateTimeFormatter.ofPattern("HH:mm"))
                 "date" -> now.format(DateTimeFormatter.ofPattern("EEEE, d. MMMM", Locale.GERMAN))
                 "weather" -> weather.data?.let { "${it.temperatureC.toInt()}° · ${it.place}" } ?: "Wetter wird geladen"
+                "timers" -> household.timers.take(4).joinToString("\n") { timer ->
+                    val left = ((timer.endsAtMs - System.currentTimeMillis()) / 1000).coerceAtLeast(0)
+                    "%s · %d:%02d".format(timer.label ?: "Timer", left / 60, left % 60)
+                }.ifBlank { "Keine Timer aktiv" }
+                "shopping" -> household.shopping.filterNot { it.done }.take(4).joinToString("\n") { it.text }
+                    .ifBlank { "Einkaufsliste ist leer" }
                 "music" -> music?.let { "${it.title}\n${it.artist.orEmpty()}" } ?: "Keine Wiedergabe"
                 else -> widget.text
             }

@@ -131,7 +131,7 @@ class LocalLink(
     /** Fast Drop v2 aktiv? Handy: immer. Dashboard: nur mit installiertem Skill „Fast Drop v2“ (vom AppContainer gesetzt). */
     @Volatile var dropV2Active: () -> Boolean = { true }
     private val seenV2: MutableSet<String> = java.util.Collections.synchronizedSet(LinkedHashSet())
-    private fun features(): List<String> = listOf("studio1") + if (dropV2Active()) listOf(LinkProtocol.FEATURE_DROP2) else emptyList()
+    private fun features(): List<String> = listOf("studio1", "studio2") + if (dropV2Active()) listOf(LinkProtocol.FEATURE_DROP2) else emptyList()
 
     private val _transfers = MutableStateFlow<List<Transfer>>(emptyList())
     /** Laufende und letzte Übertragungen (für die Fast-Drop-v2-Ansicht). */
@@ -759,6 +759,22 @@ class LocalLink(
         return peers.firstOrNull { it.mode == "STATIONARY" } ?: peers.firstOrNull()
     }
 
+    suspend fun studioRequest(peer: LinkPeer, path: String, body: String = ""): Result<String> {
+        if (!_ui.value.enabled || !peer.settingsAllowed) return Result.failure(IllegalStateException("Geräteverwaltung fehlt."))
+        val response = post(peer, path, emptyMap(), body.encodeToByteArray(), "application/json", responseLimit = 1024 * 1024)
+            ?: return Result.failure(IllegalStateException("Home ist nicht erreichbar."))
+        return if (response.first == 200) Result.success(response.second)
+        else Result.failure(IllegalStateException("Home meldet Fehler ${response.first}."))
+    }
+
+    suspend fun uploadStudioPhoto(peer: LinkPeer, bytes: ByteArray): String {
+        check(_ui.value.enabled && peer.settingsAllowed) { "Geräteverwaltung fehlt." }
+        val name = LinkProtocol.sha256Hex(bytes) + ".jpg"
+        val response = post(peer, "/v1/studio-asset", mapOf("name" to name), bytes, "image/jpeg")
+        check(response?.first == 200 && response.second.contains("\"ok\":true")) { "Foto konnte nicht übertragen werden." }
+        return name
+    }
+
     suspend fun deviceSettings(peer: LinkPeer, change: LinkedDeviceSettings? = null): LinkedDeviceSettings? {
         if (!_ui.value.enabled || !peer.settingsAllowed) return null
         val body = change?.let { LinkProtocol.json.encodeToString(LinkedDeviceSettings.serializer(), it).toByteArray() } ?: ByteArray(0)
@@ -835,7 +851,7 @@ class LocalLink(
         return "http://$host:${p.port}$path$enc" to (path + raw)
     }
 
-    private suspend fun post(p: LinkPeer, path: String, q: Map<String, String>, body: ByteArray, mime: String): Pair<Int, String>? = withContext(Dispatchers.IO) {
+    private suspend fun post(p: LinkPeer, path: String, q: Map<String, String>, body: ByteArray, mime: String, responseLimit: Int = 4096): Pair<Int, String>? = withContext(Dispatchers.IO) {
         val (u, signed) = url(p, path, q)
         runCatching {
             val c = (URL(u).openConnection() as HttpURLConnection).apply {
@@ -848,7 +864,7 @@ class LocalLink(
             try {
                 c.outputStream.use { it.write(body) }
                 val code = c.responseCode
-                val text = (if (code < 400) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText().take(4096) }.orEmpty()
+                val text = (if (code < 400) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText().take(responseLimit) }.orEmpty()
                 code to text
             } finally { c.disconnect() }
         }.getOrNull()

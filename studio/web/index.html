@@ -10,6 +10,7 @@
 <button data-page="themes" class="active">◈ <span>Theme-Editor</span></button>
 <button data-page="routines">⌘ <span>Routinen</span></button>
 <button data-page="skills">✧ <span>Eigene Skills</span></button>
+<button data-page="workspace">◇ <span>Räume & Aufträge</span></button>
 <button data-page="device">▣ <span>Gerät & Dateien</span></button>
 </nav>
 <div class="side-bottom"><div id="connection"><i></i> Lokal auf diesem PC</div><button class="subtle" id="refresh">Gerät neu einlesen</button></div>
@@ -49,8 +50,46 @@
 <button id="settings-save" class="primary">Einstellungen übertragen</button>
 <details open><summary>Display, Sprache & Alltag</summary><div id="advanced-settings"></div><button id="advanced-save">Änderungen übertragen</button></details>
 <details><summary>Installierte Skills einrichten</summary><select id="configure-skill"><option>Skill auswählen</option></select><div id="skill-configuration"></div><button id="skill-settings-save">Skill-Einstellungen übertragen</button></details><button id="reset-theme">Home-Standarddesign wiederherstellen</button><button id="forget-device" class="danger">Kopplung am PC entfernen</button></div></div></section>
+<section id="workspace" class="page" hidden>
+<div class="split">
+<section class="panel">
+<h2>Raum und Rolle</h2>
+<p id="space-device" class="hint">Wähle oben ein gekoppeltes Home-Gerät.</p><div id="space-rooms" class="actions"></div>
+<label>Raum<input id="space-room" placeholder="Küche oder Wohnzimmer" maxlength="60"></label>
+<label>Rolle<input id="space-role" value="Display" maxlength="60"></label>
+<div class="actions"><button id="space-load">Gerät lesen</button><button id="space-assign">Zuordnung speichern</button></div>
+<label>Durchsage an dieses Gerät<input id="space-announcement" maxlength="500" placeholder="Das Essen ist fertig."></label><button id="space-announce">Durchsage senden</button>
+<label>Timer in Minuten<input id="space-timer" type="number" min="1" max="180" value="5"></label><button id="space-start-timer">Timer im Zielraum starten</button>
+<h2>Boards planen</h2>
+<label>Aktuelles Theme aktivieren um<input id="board-time" type="time" value="07:00"></label>
+<label>Tage<select id="board-days"><option value="all">Jeden Tag</option><option value="weekdays">Montag bis Freitag</option><option value="weekend">Samstag und Sonntag</option></select></label>
+<div class="actions"><button id="board-plan">Board einplanen</button><button id="board-kitchen">Küchenboard erstellen</button></div>
+<div id="space-boards"></div>
+<h2>KI-Entwurf</h2>
+<label>Was soll Aether vorbereiten?<textarea id="space-prompt" rows="3" maxlength="500" placeholder="Bau mir einen Morgenmodus mit Uhr und Wetter."></textarea></label>
+<div class="actions"><button id="space-draft">Entwurf erstellen</button><button id="space-adopt" disabled>In die Editoren übernehmen</button></div>
+<pre id="space-simulation" class="hint"></pre>
+<h2>Community-Paket</h2>
+<label>Paketname<input id="space-package" maxlength="80" placeholder="Mein Küchenmodus"></label>
+<div class="actions"><button id="space-import">Paket öffnen</button><button id="space-export">Paket exportieren</button><button id="space-review">Prüfung vorbereiten</button><button id="space-review-open">Einreichungsentwurf öffnen</button><button id="space-install-pack">Projekt auf Home installieren</button></div>
+</section>
+<section class="panel">
+<h2>Aufträge</h2>
+<p class="hint">Entwürfe sind auf dem ausgewählten Home gespeichert. Am Handy lassen sie sich unter Meine Geräte → Aufträge weiterbearbeiten.</p>
+<div id="space-jobs"></div>
+<label>Titel<input id="job-title" placeholder="Urlaubsfotos" maxlength="100"></label>
+<input id="job-photos" type="file" accept="image/png,image/jpeg" multiple hidden>
+<button id="job-create">Slideshow aus Bildern erstellen</button>
+<div id="job-edit"></div>
+<h2>Gerätebaukasten</h2>
+<p class="hint">Verbinde den Drehregler per USB. Drehen ändert die Medienlautstärke auf dem oben gewählten Gerät.</p>
+<label>USB-Anschluss<select id="serial-port"><option value="">Anschluss auswählen</option></select></label>
+<label>Befehl beim Drücken<input id="serial-command" value="Starte einen Fokusmodus" maxlength="160"></label>
+<div class="actions"><button id="serial-find">Anschlüsse suchen</button><button id="serial-connect">Regler verbinden</button><button id="serial-stop">Trennen</button></div>
+<p class="hint" id="serial-state"></p>
+</section></div></section>
 </main>
 <div id="toast" role="status" aria-live="polite"></div>
 <dialog id="pair-dialog"><form id="pair-form"><h2>Mit Aether Home verbinden</h2><p>Home und PC müssen im selben WLAN sein. Aktiviere in Home unter Fast Drop die Geräteverwaltung.</p><button id="discover" type="button">Im WLAN suchen</button><div id="found"></div><label>IP-Adresse<input id="host" required placeholder="192.168.178.75"></label><label>Port<input id="port" type="number" min="1" max="65535" required></label><label>Kopplungscode von Home<input id="pair-code" type="password" required autocomplete="off"></label><div class="actions"><button type="button" id="pair-cancel">Abbrechen</button><button type="submit" class="primary">Verbinden</button></div></form></dialog>
-<input type="file" id="file-input" hidden><input type="file" id="json-input" accept=".json" hidden>
-<script src="/app.js"></script></body></html>
+<input type="file" id="file-input" hidden><input type="file" id="json-input" accept=".json,.zip" hidden>
+<script src="/app.js"></script><script src="/workspace.js"></script></body></html>

@@ -37,6 +37,7 @@ class StudioRepository(context: Context) {
         codec.decodeFromString(StudioTheme.serializer(), saved.readFully().decodeToString())
     }.getOrNull())
     val theme = _theme.asStateFlow()
+    val workspace = StudioWorkspace(this)
     @Volatile private var previewUntil = 0L
     @Synchronized fun apply(theme: StudioTheme, temporary: Boolean) {
         validate(theme)
@@ -70,7 +71,7 @@ class StudioRepository(context: Context) {
             require(theme.widgets.size <= 24 && theme.widgets.map { it.id }.distinct().size == theme.widgets.size)
             require(theme.media.isEmpty() || theme.media.matches(Regex("""[a-f0-9]{64}\.(jpg|png|mp4)""")))
             theme.widgets.forEach { w ->
-                require(w.kind in setOf("clock", "date", "text", "weather", "music", "button"))
+                require(w.kind in setOf("clock", "date", "text", "weather", "music", "button", "timers", "shopping"))
                 require(w.x.isFinite() && w.y.isFinite() && w.width.isFinite() && w.height.isFinite())
                 require(w.x in 0f..95f && w.y in 0f..95f && w.width in 5f..100f && w.height in 5f..100f)
                 require(w.x + w.width <= 100.1f && w.y + w.height <= 100.1f)
@@ -126,6 +127,35 @@ object StudioApi {
                         put("builtins", JsonArray(com.aether.home.connectors.Builtins.SUPPORTED.sorted().map { JsonPrimitive(it) }))
                     }.toString()
                 }
+                "/v1/studio-workspace" -> json.encodeToString(StudioWorkspaceState.serializer(), c.studio.workspace.read())
+                "/v1/studio-focus" -> buildJsonObject { put("remainingMs", c.focus.remainingMs()) }.toString()
+                "/v1/studio-room" -> {
+                    c.studio.workspace.assign(json.decodeFromJsonElement(RoomAssignment.serializer(), obj))
+                    """{"ok":true}"""
+                }
+                "/v1/studio-board" -> {
+                    val id = obj["remove"]?.jsonPrimitive?.content
+                    if (id != null) c.studio.workspace.removeSchedule(id)
+                    else c.studio.workspace.schedule(json.decodeFromJsonElement(ScheduledBoard.serializer(), obj))
+                    """{"ok":true}"""
+                }
+                "/v1/studio-job" -> {
+                    val job = json.decodeFromJsonElement(StudioJob.serializer(), obj.getValue("job"))
+                    val operation = obj.getValue("operation").jsonPrimitive.content
+                    if (operation == "delete") {
+                        c.studio.workspace.removeJob(job.id, job.revision)
+                        """{"ok":true}"""
+                    } else {
+                        val updated = c.studio.workspace.update(job, operation)
+                        if (operation == "present") withContext(Dispatchers.Main) {
+                            c.presence.onUserActivity()
+                            c.idle.onUserActivity()
+                            c.bridge.emit(com.aether.home.system.UiEvent.GO_HOME)
+                        }
+                        json.encodeToString(StudioJob.serializer(), updated)
+                    }
+                }
+                "/v1/studio-draft" -> createDraft(c, obj.getValue("prompt").jsonPrimitive.content)
                 "/v1/studio-files" -> {
                     JsonArray(c.link.inbox.value.filter { it.kind == com.aether.home.core.sync.DropKind.FILE }.map { item ->
                         buildJsonObject {
@@ -219,4 +249,24 @@ object StudioApi {
             buildJsonObject { put("error", e.message ?: "Studio-Änderung fehlgeschlagen") }.toString()
         }
     }
+    private suspend fun createDraft(c: AppContainer, prompt: String): String {
+        require(prompt.isNotBlank() && prompt.length <= 500)
+        require(c.cloud.cloudAllowed() && !c.guestMode && !c.presence.privacy) { "Für KI-Entwürfe muss Cloud-KI auf Home freigegeben sein." }
+        val system = """
+            Erstelle einen deutschen Entwurf für ein Dashboard und eine Sprachroutine.
+            Antworte nur als JSON-Objekt mit name (String), trigger (String),
+            widgets (Liste mit maximal vier Objekten kind und text; kind ist clock, date, weather, music oder text),
+            commands (Liste von maximal sechs kurzen Aether-Sprachbefehlen),
+            sowie optional schedule (Objekt mit hour, minute und days als Wochentage von 1 bis 7).
+            Der Entwurf wird vor der Aktivierung vom Benutzer geprüft.
+        """.trimIndent()
+        val messages = listOf(
+            com.aether.home.core.cloud.CloudMessage("system", system),
+            com.aether.home.core.cloud.CloudMessage("user", prompt),
+        )
+        val answer = c.cloud.complete(messages, maxTokens = 700, timeoutMs = 20_000) ?: error("KI hat keinen Entwurf geliefert.")
+        val payload = answer.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
+        return StudioRepository.codec.parseToJsonElement(payload).jsonObject.toString()
+    }
+
 }

@@ -1,3 +1,4 @@
 pywebview>=5,<7
 zeroconf>=0.140,<1
 pyinstaller>=6,<7
+pyserial>=3.5,<4

@@ -85,7 +85,7 @@ def home_request(device, path, body=b"", unsigned=False):
         headers.update({"X-Aether-Time": stamp, "X-Aether-Sig": signature})
     request = urllib.request.Request(target_url(device["host"], device["port"]) + path, data=body, headers=headers, method="POST")
     try:
-        with urllib.request.build_opener(NoRedirect).open(request, timeout=40) as response:
+        with urllib.request.build_opener(NoRedirect).open(request, timeout=50) as response:
             result = json.loads(response.read(LIMIT).decode())
     except urllib.error.HTTPError as error:
         detail = error.read(2048).decode(errors="replace")
@@ -101,6 +101,7 @@ class Studio:
     def __init__(self):
         DATA.mkdir(parents=True, exist_ok=True)
         self.lock = threading.RLock()
+        self.serial_session = None
         self.token = secrets.token_urlsafe(32)
         try:
             self.devices = json.loads((DATA / "devices.json").read_text(encoding="utf-8"))
@@ -183,6 +184,106 @@ class Studio:
                 "title": "[Community-Skill] " + manifest["name"], "body": body})
             webbrowser.open(url)
             return {"ok": True}
+        if operation == "package-import":
+            import io
+            import zipfile
+            data = base64.b64decode(value["data"], validate=True)
+            try:
+                with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                    entries = archive.infolist()
+                    if len(entries) != 1 or entries[0].filename != "studio-project.json" or entries[0].file_size > LIMIT:
+                        raise ValueError("Ungültiges oder zu großes Community-Paket.")
+                    return json.loads(archive.read(entries[0]).decode("utf-8"))
+            except (zipfile.BadZipFile, RuntimeError) as error:
+                raise ValueError("Das Community-Paket lässt sich nicht öffnen.") from error
+        if operation == "package-zip":
+            import io
+            import zipfile
+            package = value["project"]
+            if package.get("version") != 1 or not package.get("packageName"):
+                raise ValueError("Paketname oder Projektversion fehlt.")
+            buffer = io.BytesIO()
+            with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+                archive.writestr("studio-project.json", json.dumps(package, ensure_ascii=False))
+            return {"data": base64.b64encode(buffer.getvalue()).decode()}
+        if operation == "review-package":
+            from skill_validation import validate
+            title = str(value["title"]).strip()[:80]
+            manifests = value.get("skills", [])
+            for manifest in manifests:
+                report = validate(manifest)
+                if not report["valid"]:
+                    raise ValueError(" ".join(report["errors"]))
+            import webbrowser
+            body = ("## Aether-Paket zur Prüfung\n\n"
+                    "Bitte das aus Studio exportierte ZIP-Paket hier anhängen.\n\n"
+                    "## Inhalt und Gerätefreigaben\n"
+                    + ", ".join(str(manifest.get("id", "")) for manifest in manifests))
+            url = "https://github.com/AetherSoftwareInc/Aether-Home/issues/new?" + urllib.parse.urlencode({
+                "title": "[Community-Paket] " + title, "body": body})
+            webbrowser.open(url)
+            return {"ok": True}
+        if operation == "serial-ports":
+            from serial.tools import list_ports
+            return [{"port": port.device, "name": port.description} for port in list_ports.comports()]
+        if operation == "serial-stop":
+            with self.lock:
+                if self.serial_session:
+                    self.serial_session["stop"].set()
+            return {"ok": True}
+        if operation == "serial-status":
+            with self.lock:
+                return {key: val for key, val in (self.serial_session or {}).items() if key != "stop"}
+        if operation == "serial-start":
+            import serial
+            from serial.tools import list_ports
+            port = value.get("port")
+            if port not in {entry.device for entry in list_ports.comports()}:
+                raise ValueError("USB-Port ist nicht verfügbar.")
+            device = self.selected(value.get("device"))
+            button = str(value.get("button", "")).strip()[:160]
+            with self.lock:
+                if self.serial_session and self.serial_session["running"]:
+                    raise ValueError("Beende zuerst die bestehende USB-Verbindung.")
+                connection = serial.Serial(port, 115200, timeout=1)
+                session = {"port": port, "running": True, "message": "Verbunden", "stop": threading.Event()}
+                self.serial_session = session
+            def listen():
+                last = 0.0
+                next_status = 0.0
+                focus_peak = 0
+                try:
+                    with connection:
+                        while not session["stop"].is_set():
+                            event = connection.read_until(b"\n", size=32).strip()
+                            now = time.monotonic()
+                            if now >= next_status:
+                                next_status = now + 5.0
+                                try:
+                                    remaining = home_request(device, "/v1/studio-focus")["remainingMs"]
+                                    focus_peak = max(focus_peak, remaining) if remaining else 0
+                                    level = round(100 * remaining / focus_peak) if focus_peak else 0
+                                    connection.write(f"FOCUS {level}\n".encode())
+                                except (ValueError, KeyError):
+                                    pass
+                            if event not in (b"VOL+", b"VOL-", b"PRESS") or now - last < 0.35:
+                                continue
+                            command = {b"VOL+": "Lauter", b"VOL-": "Leiser", b"PRESS": button}[event]
+                            if not command:
+                                continue
+                            last = now
+                            try:
+                                home_request(device, "/v1/remote", json.dumps({
+                                    "action": "command", "args": {"text": command}}).encode())
+                                session["message"] = f"{command} an Home gesendet"
+                            except ValueError as error:
+                                session["message"] = str(error)
+                except (OSError, serial.SerialException) as error:
+                    session["message"] = str(error)
+                finally:
+                    session["running"] = False
+            threading.Thread(target=listen, daemon=True).start()
+            return {"ok": True}
         device = self.selected(value.get("device"))
         if operation == "snapshot":
             ping = home_request(device, "/v1/ping")
@@ -209,7 +310,7 @@ class Studio:
                 raise ValueError("Datei muss zwischen 1 Byte und 12 MB gross sein.")
             query = urllib.parse.urlencode({"name": Path(value["name"]).name, "mime": value["mime"]}, quote_via=urllib.parse.quote)
             return home_request(device, "/v1/file?" + query, data)
-        paths = {"files": "/v1/studio-files", "download-file": "/v1/studio-file", "configuration": "/v1/studio-settings", "skill-settings": "/v1/studio-skill-settings", "theme": "/v1/studio-theme", "routine": "/v1/studio-routine", "skill": "/v1/studio-skill"}
+        paths = {"room-announce": "/v1/announce", "workspace": "/v1/studio-workspace", "room": "/v1/studio-room", "board": "/v1/studio-board", "job": "/v1/studio-job", "draft": "/v1/studio-draft", "files": "/v1/studio-files", "download-file": "/v1/studio-file", "configuration": "/v1/studio-settings", "skill-settings": "/v1/studio-skill-settings", "theme": "/v1/studio-theme", "routine": "/v1/studio-routine", "skill": "/v1/studio-skill"}
         if operation in paths:
             return home_request(device, paths[operation], json.dumps(value["payload"], ensure_ascii=False).encode())
         raise ValueError("Unbekannte Studio-Aktion.")
@@ -234,7 +335,7 @@ def serve(studio, port=0):
                 self.respond(403, b"Forbidden", "text/plain")
                 return
             path = urllib.parse.urlsplit(self.path).path
-            files = {"/": "index.html", "/app.js": "app.js", "/style.css": "style.css"}
+            files = {"/": "index.html", "/app.js": "app.js", "/workspace.js": "workspace.js", "/style.css": "style.css"}
             if path not in files:
                 self.respond(404, b"Not found", "text/plain")
                 return
@@ -284,7 +385,7 @@ if __name__ == "__main__":
         if args.selftest:
             def check_window():
                 time.sleep(2)
-                result = window.evaluate_js("document.title === 'Aether Studio' && document.querySelectorAll('#nav button').length === 4")
+                result = window.evaluate_js("document.title === 'Aether Studio' && document.querySelectorAll('#nav button').length >= 5")
                 (DATA / "desktop-selftest.json").write_text(json.dumps({"ok": result is True}), encoding="utf-8")
                 window.destroy()
             window.events.loaded += check_window
