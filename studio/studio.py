@@ -1,4 +1,4 @@
-"""Aether Studio desktop host. Run with Python 3.11+ and pywebview."""
+"""Aether Studio desktop host. Run with Python 3.11+ on Windows."""
 from __future__ import annotations
 
 import argparse
@@ -12,7 +12,9 @@ import mimetypes
 import os
 from pathlib import Path
 import secrets
+import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.error
@@ -364,30 +366,74 @@ def serve(studio, port=0):
     return server
 
 
-if __name__ == "__main__":
+def desktop_browser():
+    roots = [Path(os.environ[key]) for key in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA") if os.environ.get(key)]
+    for relative in ("Microsoft/Edge/Application/msedge.exe", "Google/Chrome/Application/chrome.exe"):
+        for root in roots:
+            executable = root / relative
+            if executable.is_file():
+                return executable
+    raise FileNotFoundError("Zum Öffnen von Aether Studio wird Microsoft Edge oder Google Chrome benötigt.")
+
+
+def open_desktop(url):
+    browser = desktop_browser()
+    with tempfile.TemporaryDirectory(prefix="AetherStudio-", ignore_cleanup_errors=True) as profile:
+        command = [
+            str(browser), f"--app={url}", f"--user-data-dir={profile}",
+            "--no-first-run", "--no-default-browser-check", "--disable-background-mode",
+            "--window-size=1440,920",
+        ]
+        if hasattr(sys, "_MEIPASS"):
+            set_dll_directory = ctypes.windll.kernel32.SetDllDirectoryW
+            set_dll_directory(None)
+            try:
+                process = subprocess.Popen(command)
+            finally:
+                set_dll_directory(sys._MEIPASS)
+        else:
+            process = subprocess.Popen(command)
+        if process.wait():
+            raise OSError("Das Fenster von Aether Studio konnte nicht geöffnet werden.")
+
+
+def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--selftest", action="store_true", help="Desktop-Fenster verborgen starten und prüfen")
+    parser.add_argument("--selftest", action="store_true", help="Lokale Studio-Oberfläche prüfen")
     parser.add_argument("--serve", action="store_true", help="Nur lokalen Testserver starten")
     parser.add_argument("--port", type=int, default=0)
     args = parser.parse_args()
-    server = serve(Studio(), args.port)
+    studio = Studio()
+    server = serve(studio, args.port)
     url = f"http://127.0.0.1:{server.server_port}"
-    if args.serve:
-        print(url, flush=True)
-        try:
-            threading.Event().wait()
-        except KeyboardInterrupt:
-            pass
-    else:
-        import webview
-        webview.settings["ALLOW_DOWNLOADS"] = True
-        window = webview.create_window("Aether Studio", url, width=1440, height=920, min_size=(1100, 720), hidden=args.selftest)
+    try:
         if args.selftest:
-            def check_window():
-                time.sleep(2)
-                result = window.evaluate_js("document.title === 'Aether Studio' && document.querySelectorAll('#nav button').length >= 5")
-                (DATA / "desktop-selftest.json").write_text(json.dumps({"ok": result is True}), encoding="utf-8")
-                window.destroy()
-            window.events.loaded += check_window
-        webview.start()
-    server.shutdown()
+            desktop_browser()
+            with urllib.request.urlopen(url, timeout=5) as response:
+                page = response.read()
+            ok = b"<title>Aether Studio</title>" in page and studio.token.encode() in page
+            atomic_json(DATA / "desktop-selftest.json", {"ok": ok})
+            return 0 if ok else 1
+        if args.serve:
+            print(url, flush=True)
+            try:
+                threading.Event().wait()
+            except KeyboardInterrupt:
+                pass
+        else:
+            try:
+                open_desktop(url)
+            except OSError as error:
+                if sys.platform == "win32" and getattr(sys, "frozen", False):
+                    ctypes.windll.user32.MessageBoxW(None, str(error), "Aether Studio", 0x10)
+                else:
+                    print(str(error), file=sys.stderr)
+                return 1
+        return 0
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

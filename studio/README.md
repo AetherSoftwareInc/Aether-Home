@@ -4,7 +4,7 @@ Windows-App zum Gestalten und Verwalten von Aether Home im lokalen WLAN.
 
 ## Starten
 
-Den kompletten Ordner aus der ZIP entpacken und Aether-Studio.exe öffnen. WebView2 muss auf Windows verfügbar sein. Im Quellcode startet die App mit Python 3.11 oder neuer nach Installation von requirements.txt über python studio.py. build.ps1 erstellt die portable Windows-Version.
+Den kompletten Ordner aus der ZIP entpacken und Aether-Studio.exe öffnen. Studio nutzt Microsoft Edge oder Google Chrome für sein eigenes App-Fenster. Im Quellcode startet die App mit Python 3.11 oder neuer nach Installation von requirements.txt über python studio.py. build.ps1 erstellt die portable Windows-Version.
 
 ## Home verbinden
 
