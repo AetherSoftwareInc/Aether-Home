@@ -110,6 +110,11 @@ fun CommandCenterScreen(onOpenSettings: () -> Unit, onOpenLegal: () -> Unit, onO
     val config = LocalConfiguration.current
     val mode by remember { c.settings.settings.map { it.deviceMode } }.collectAsStateWithLifecycle(initialValue = null)
     if (mode == com.aether.home.core.ai.DeviceMode.STATIONARY) {
+        val studioTheme by c.studio.theme.collectAsStateWithLifecycle()
+        if (studioTheme != null) {
+            com.aether.home.studio.StudioDashboard(c, vm, studioTheme!!, onOpenSettings, onOpenRadio, onOpenHousehold, onOpenFastDrop)
+            return
+        }
         StationaryDashboard(
             vm = vm,
             header = { StatusStrip(onOpenSettings, onOpenLegal, { onOpenStore(null) }, compact = true, showClock = false) },

@@ -338,6 +338,13 @@ class ConnectorRepository(
         }
     }
 
+    suspend fun installStudioManifest(raw: String) = mutex.withLock {
+        val manifest = ManifestParser.parseManifest(raw)
+        require(manifest.id.startsWith("custom.")) { "Eigene Skills brauchen eine custom.-ID" }
+        require(manifest.actions.all { ManifestCompatibility.unsupportedReason(manifest, it, capabilities) == null }) { "Skill braucht unbekannte Aktionen" }
+        withContext(Dispatchers.IO) { saveLocked(manifest, isUpdate = get(manifest.id) != null) }
+    }
+
     private fun installBundledLocked(id: String) {
         val entry = bundledEntry(id) ?: return
         runCatching {

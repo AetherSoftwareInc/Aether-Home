@@ -15,7 +15,7 @@ jobs:
       - name: Versionsnummer festlegen
         run: |
           echo "VERSION_CODE=$((203 + ${{ github.run_number }}))" >> "$GITHUB_ENV"
-          echo "VERSION_NAME=0.9.43" >> "$GITHUB_ENV"
+          echo "VERSION_NAME=0.9.44" >> "$GITHUB_ENV"
       # Das Repo nutzt SHA-256-Objekte; actions/checkout unterstuetzt das nicht,
       # ein normales git clone erkennt das Format automatisch.
       - name: Checkout (SHA-256-Repo)
@@ -60,7 +60,7 @@ jobs:
         run: |
           set -o pipefail
           ./gradlew :core:test :app:assembleDebug :app:assembleRelease \
-            -Paether.versionCode=$VERSION_CODE -Paether.versionName=$VERSION_NAME \
+            -Paether.publicBuild=true -Paether.versionCode=$VERSION_CODE -Paether.versionName=$VERSION_NAME \
             --no-daemon --stacktrace 2>&1 | tee build.log
           grep -E "sherpa-onnx|WARNUNG" build.log || true
 
@@ -133,7 +133,7 @@ jobs:
           cat > dist/update.json <<EOF
           {"versionCode": $VERSION_CODE, "versionName": "$VERSION_NAME", "apk": "$APK", "sha256": "$SHA",
            "sizeBytes": $SIZE, "minSdk": 26, "signing": "$SIGNING",
-           "notes": ["Persönliche Erinnerungen passend zur Frage verwenden", "Geburtstag speichern und gezielt abrufen", "Gedächtnis dauerhaft und atomar speichern"]}
+           "notes": ["Kompatibilität mit Aether Studio für Windows", "Eigene Themes, Live-Hintergründe und Routinen", "Offizielle Skills und Community-Skills im Store"]}
           EOF
           ls -la dist
           cat dist/update.json

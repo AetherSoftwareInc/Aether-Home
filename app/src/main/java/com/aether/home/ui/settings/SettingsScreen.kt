@@ -96,13 +96,13 @@ private enum class SettingsSection(val label: String, val subtitle: String, val 
     CONTROL("Bedienung", "Umfang, Detailgrad, Automatisierung", Icons.Rounded.Tune, "Allgemein"),
     CONTENT("Standort & Inhalte", "Wetter-Ort, Nachrichten", Icons.Rounded.LocationOn, "Allgemein"),
     VOICE("Stimme", "Stimmpakete, Tempo, Vorlesen", Icons.Rounded.RecordVoiceOver, "Assistent"),
-    ASSISTANT("Wake-Word", "Aktivierungswort & Aussprache", Icons.Rounded.Mic, "Assistent"),
+    ASSISTANT("Zuhören & Mikrofon", "Aktivierungswort, Aussprache, Mikrofontest", Icons.Rounded.Mic, "Assistent"),
     AI("KI", "Cloud-KI Cloud, lokale KI, Live-Gespräch, Kontext", Icons.Rounded.Psychology, "Assistent"),
     DASHBOARD("Dashboard-Modus", "Dauer-Hören, Autostart, Startbildschirm, Werkzeuge", Icons.Rounded.Dashboard, "Zuhause"),
     ALARM("Wecker", "Weckton, sanft lauter, Taschenlampe", Icons.Rounded.Alarm, "Zuhause"),
     ROUTINES("Routinen & Briefing", "Gute Nacht, Morgen-Update, Akku-Schutz", Icons.Rounded.Bolt, "Zuhause"),
     SCREENSAVER("Bildschirmschoner", "Karten & Wartezeit", Icons.Rounded.Wallpaper, "Zuhause"),
-    LINK("Intercom & Aether Fast Drop", "Zweites Gerät im WLAN koppeln", Icons.Rounded.Wifi, "Zuhause"),
+    LINK("Geräte & Fast Drop", "Handy und Aether Studio verbinden", Icons.Rounded.Wifi, "Zuhause"),
     CONNECTORS("Konnektoren", "Store, Updates, Quellen", Icons.Rounded.Extension, "Skills"),
     SYSTEM("Systemverwaltung", "Privatsphäre, Device Admin, Freigaben", Icons.Rounded.AdminPanelSettings, "System"),
     ENERGY("Energie", "Leistung, Ausgewogen, Akku sparen", Icons.Rounded.BatteryChargingFull, "System"),
@@ -116,6 +116,7 @@ private enum class SettingsSection(val label: String, val subtitle: String, val 
 @Composable
 fun SettingsScreen(onBack: () -> Unit, onOpenLegal: () -> Unit, onOpenStore: () -> Unit) {
     var section by rememberSaveable { mutableStateOf(SettingsSection.CONTROL) }
+    var showAll by rememberSaveable { mutableStateOf(false) }
     var compactDetail by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -137,7 +138,16 @@ fun SettingsScreen(onBack: () -> Unit, onOpenLegal: () -> Unit, onOpenStore: () 
                     singleLine = true, modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
                 )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.Switch(checked = showAll, onCheckedChange = { showAll = it })
+                    Text("Alle Einstellungen", Modifier.padding(start = 8.dp))
+                }
+                val essentials = setOf(SettingsSection.ASSISTANT, SettingsSection.VOICE, SettingsSection.CONTENT,
+                    SettingsSection.SCREENSAVER, SettingsSection.LINK, SettingsSection.ROUTINES, SettingsSection.UPDATES,
+                    SettingsSection.PERMISSIONS, SettingsSection.ACCOUNT)
                 val sections = SettingsSection.entries.filter {
+                    showAll || query.isNotBlank() || it in essentials || it == section
+                }.filter {
                     "${it.label} ${it.subtitle} ${it.group}".contains(query.trim(), ignoreCase = true)
                 }
                 if (sections.isEmpty()) Text("Keine Einstellung gefunden.", Modifier.padding(12.dp))

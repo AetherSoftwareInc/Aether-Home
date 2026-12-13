@@ -33,8 +33,9 @@ val localProps = Properties().apply {
     val f = rootProject.file("local.properties")
     if (f.exists()) f.inputStream().use { load(it) }
 }
+val publicBuild = providers.gradleProperty("aether.publicBuild").orNull == "true"
 fun cloudKey(env: String, prop: String): String =
-    (System.getenv(env)?.takeIf { it.isNotBlank() } ?: localProps.getProperty(prop).orEmpty())
+    if (publicBuild) "" else (System.getenv(env)?.takeIf { it.isNotBlank() } ?: localProps.getProperty(prop).orEmpty())
         .trim().filter { it.isLetterOrDigit() || it == '-' || it == '_' }
 val accountKey = (System.getenv("AETHER_SUPABASE_PUBLISHABLE_KEY") ?: localProps.getProperty("aether.supabasePublishableKey").orEmpty())
     .trim().takeIf { it.matches(Regex("sb_publishable_[A-Za-z0-9_-]+")) }.orEmpty()
@@ -45,7 +46,7 @@ val googleDefaultKey = cloudKey("GOOGLE_API_KEY", "google.key")
  * Inhaltsfilter (Auto-Moderation) nur für lokale Testbuilds abschaltbar: `aether.moderation=false` in
  * local.properties. Ohne Eintrag (z. B. auf dem Build-Server) bleibt er an; Release-Builds immer an.
  */
-val moderationEnabledLocal: Boolean = Properties().apply {
+val moderationEnabledLocal: Boolean = publicBuild || Properties().apply {
     val f = rootProject.file("local.properties")
     if (f.exists()) f.inputStream().use { load(it) }
 }.getProperty("aether.moderation")?.trim()?.equals("false", ignoreCase = true) != true

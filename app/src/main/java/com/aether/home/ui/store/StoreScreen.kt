@@ -122,15 +122,19 @@ fun StoreScreen(initialConnectorId: String?, onBack: () -> Unit) {
     val store by c.connectors.store.collectAsStateWithLifecycle()
     val settings by c.settings.settings.collectAsStateWithLifecycle(initialValue = AppSettings())
     val online by c.connectivity.isOnline.collectAsStateWithLifecycle()
+    var community by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     var filter by remember { mutableStateOf<Filter>(Filter.All) }
     var selectedId by rememberSaveable { mutableStateOf(initialConnectorId) }
 
     LaunchedEffect(Unit) { if (store.lastCheckMs == 0L) c.connectors.refreshCatalog() }
 
-    val results = remember(store.items, query, filter) {
+    val results = remember(store.items, query, filter, community) {
         val cat = (filter as? Filter.Category)?.c
-        c.connectors.search(query, cat).filter { filter != Filter.Installed || it.installed != null }
+        c.connectors.search(query, cat).filter {
+            (filter != Filter.Installed || it.installed != null) &&
+                (community == !it.entry.id.startsWith("aether."))
+        }
     }
     val selected = store.items.firstOrNull { it.entry.id == selectedId }
     // Mehrfachauswahl: „Auswählen“ → Karten antippen → „X installieren“
@@ -147,10 +151,10 @@ fun StoreScreen(initialConnectorId: String?, onBack: () -> Unit) {
 
     Row(Modifier.fillMaxSize().padding(Spacing.l)) {
         // ── Navigation ──
-        Column(Modifier.width(250.dp).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(Modifier.width(210.dp).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Zurück", tint = Color.White) }
-                Text("Konnektoren", style = MaterialTheme.typography.headlineSmall)
+                Text("Skills", style = MaterialTheme.typography.headlineSmall)
             }
             Spacer(Modifier.height(Spacing.s))
             OutlinedTextField(
@@ -164,6 +168,8 @@ fun StoreScreen(initialConnectorId: String?, onBack: () -> Unit) {
                 modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(Spacing.s))
+            FilterChip(selected = !community, onClick = { community = false; selectedId = null }, label = { Text("Offiziell · Aether") })
+            FilterChip(selected = community, onClick = { community = true; selectedId = null }, label = { Text("Community") })
             NavItem("Alle", Icons.Rounded.Apps, filter == Filter.All, store.items.size) { filter = Filter.All }
             NavItem("Installiert", Icons.Rounded.CheckCircle, filter == Filter.Installed, store.items.count { it.installed != null }) { filter = Filter.Installed }
             Text("KATEGORIEN", style = MaterialTheme.typography.labelSmall, color = AetherColors.TextFaint, modifier = Modifier.padding(start = 12.dp, top = Spacing.m, bottom = 4.dp))
@@ -232,8 +238,11 @@ fun StoreScreen(initialConnectorId: String?, onBack: () -> Unit) {
                     }
                 }
             }
+            if (community) {
+                NoteRow("ACHTUNG: Diese Skills stammen nicht von Aether. Aether übernimmt keine Haftung. Eingereichte Skills werden vor der Veröffentlichung geprüft.", Icons.Rounded.Info)
+            }
             if (results.isEmpty()) {
-                NoteRow("Nichts gefunden. Probiere einen anderen Begriff oder eine Kategorie.", Icons.Rounded.Info)
+                NoteRow(if (community) "Hier erscheinen freigegebene Community-Skills und deine lokal installierten eigenen Skills." else "Keine passenden Skills gefunden.", Icons.Rounded.Info)
             }
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(minSize = 250.dp),
@@ -257,10 +266,19 @@ fun StoreScreen(initialConnectorId: String?, onBack: () -> Unit) {
             }
         }
 
-        // ── Details ──
         if (selected != null) {
-            Spacer(Modifier.width(Spacing.l))
-            ConnectorDetail(selected, settings, busy = selected.entry.id in store.busy, onClose = { selectedId = null }, modifier = Modifier.width(430.dp).fillMaxHeight())
+            androidx.compose.ui.window.Dialog(
+                onDismissRequest = { selectedId = null },
+                properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+            ) {
+                androidx.compose.material3.Surface(
+                    Modifier.fillMaxWidth(0.85f).fillMaxHeight(0.92f),
+                    shape = RoundedCornerShape(24.dp), color = AetherColors.Surface,
+                ) {
+                    ConnectorDetail(selected, settings, busy = selected.entry.id in store.busy,
+                        onClose = { selectedId = null }, modifier = Modifier.fillMaxSize())
+                }
+            }
         }
     }
 }

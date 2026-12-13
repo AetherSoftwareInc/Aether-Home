@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Aether Studio</title><link rel="stylesheet" href="/style.css"><meta name="studio-token" content="__STUDIO_TOKEN__"></head>
+<body>
+<aside>
+<a class="brand" href="#"><span class="mark">a</span><span>AETHER<small>STUDIO</small></span></a>
+<label class="device-label" for="device">Verbundenes Gerät</label><select id="device"><option value="">Gerät auswählen</option></select>
+<button class="subtle" id="connect">＋ Gerät verbinden</button>
+<nav id="nav">
+<button data-page="themes" class="active">◈ <span>Theme-Editor</span></button>
+<button data-page="routines">⌘ <span>Routinen</span></button>
+<button data-page="skills">✧ <span>Eigene Skills</span></button>
+<button data-page="device">▣ <span>Gerät & Dateien</span></button>
+</nav>
+<div class="side-bottom"><div id="connection"><i></i> Lokal auf diesem PC</div><button class="subtle" id="refresh">Gerät neu einlesen</button></div>
+</aside>
+<main>
+<header><div><p id="eyebrow">DEIN RAUM. DEIN DESIGN.</p><h1 id="page-title">Theme-Editor</h1></div>
+<div class="actions"><button id="import">Importieren</button><button id="export">Exportieren</button><button class="primary" id="save">Auf PC speichern</button></div></header>
+<section id="themes" class="page">
+<div class="toolbar"><input id="theme-name" aria-label="Theme-Name"><div class="seg"><button id="landscape" class="selected">Querformat</button><button id="portrait">Hochformat</button></div><div class="spacer"></div><label class="check"><input id="live-preview" type="checkbox">Live auf Home</label><button id="restore">Vorschau beenden</button><button id="preview">Auf Gerät testen · 60 s</button><button class="primary" id="apply">Theme übernehmen</button></div>
+<div class="editor">
+<div class="palette"><h3>Elemente</h3><div id="widgets"></div><h3>Hintergrund</h3><label>Art<select id="background-type"><option value="solid">Vollfarbe</option><option value="gradient">Eigener Verlauf</option><option value="image">Eigenes Bild</option><option value="video">Eigenes Video</option></select></label><div id="gradient-controls"><div id="gradient-colors"></div><button id="add-color">＋ Verlaufsfarbe</button><label>Winkel<input type="range" id="gradient-angle" min="0" max="360" value="135"></label></div><label>Grundfarbe<input type="color" id="bg"></label><label>Akzent<input type="color" id="accent"></label>
+<label class="check"><input type="checkbox" id="theme-screensaver">Auch als Bildschirmschoner</label><label class="check"><input type="checkbox" id="motion">Animierter Verlauf</label>
+<button id="background-file">Bild oder Video laden</button><button id="clear-background" class="subtle">Hintergrund entfernen</button><p class="hint">JPG, PNG oder lautloses MP4 · bis 12 MB</p>
+<h3>Vorlagen</h3><button id="preset-calm">Calm · Uhr & Wetter</button><button id="preset-focus">Focus · Minimal</button></div>
+<div class="stage"><div class="stage-head"><span>LIVE-VORSCHAU</span><span id="dimensions">1600 × 720</span></div><div id="canvas-wrap"><div id="canvas"></div></div><p class="hint">Element anklicken und ziehen. Position und Größe rechts fein einstellen.</p></div>
+<div class="inspector"><h3>Eigenschaften</h3><div id="properties"><p class="hint">Wähle ein Element in der Vorschau aus.</p></div></div>
+</div></section>
+<section id="routines" class="page" hidden>
+<div class="split"><div class="panel"><div class="panel-title"><h2>Deine Routinen</h2><button id="new-routine">＋ Neue Routine</button></div><div id="routine-list"></div></div>
+<div class="panel"><h2>Routine bearbeiten</h2><label>Name<input id="routine-name"></label><label>Sprachbefehle · ein Satz pro Zeile<textarea id="routine-triggers" rows="3" placeholder="Gute Nacht&#10;Ich gehe schlafen"></textarea></label>
+<h3>Schritte in Reihenfolge</h3><div id="steps"></div><button id="add-step">＋ Schritt hinzufügen</button><label>Abschlusssatz<input id="routine-reply" placeholder="Schlaf gut."></label><label class="check"><input id="routine-enabled" type="checkbox">Aktiv</label>
+<div class="actions"><button id="delete-routine" class="danger">Routine löschen</button><button id="test-routine">Auf Gerät auslösen</button><button id="deploy-routine" class="primary">Routine übertragen</button></div></div></div>
+</section>
+<section id="skills" class="page" hidden><div class="split">
+<div class="panel"><div class="panel-title"><h2>Eigene Skills</h2><button id="new-skill">＋ Neuer Skill</button></div><div id="skill-list"></div><p class="hint">Eigene Skills verwenden bestehende Home-Aktionen oder eine HTTP-Schnittstelle. Zugangsdaten richtest du anschließend auf Home ein.</p></div>
+<div class="panel"><label>Name<input id="skill-name"></label><label>ID<input id="skill-id" placeholder="custom.mein_licht"></label><label>Beschreibung<input id="skill-description"></label><label>Versionscode<input id="skill-version" type="number" min="1"></label>
+<h3>Aktionen</h3><div id="skill-actions"></div><button id="add-action">＋ Aktion</button><details><summary>Manifest prüfen und bearbeiten</summary><textarea id="manifest" rows="16" spellcheck="false"></textarea><button id="manifest-load">Manifest übernehmen</button></details>
+<div class="actions"><button id="validate-skill">Prüfen</button><button id="submit-skill">Zur Community-Prüfung einreichen</button><button id="deploy-skill" class="primary">Auf Home installieren</button></div></div></div>
+</section>
+<section id="device-page" class="page" hidden><div class="split"><div class="panel"><h2>Gerät steuern</h2><div id="device-status" class="hint">Verbinde ein Home-Gerät im selben WLAN.</div>
+<label>Sprachbefehl als Text<input id="command" placeholder="Stell einen Timer auf fünf Minuten"></label><button id="send-command">Befehl ausführen</button>
+<div class="media-controls"><button data-media="previous">⏮ Zurück</button><button data-media="play_pause">▶ / Ⅱ</button><button data-media="next">Weiter ⏭</button></div>
+<label>Medienlautstärke <output id="volume-value">50 %</output><input id="volume" type="range" min="0" max="100" value="50"></label>
+<h3>Dateien</h3><button id="send-file">Per Aether Fast Drop senden</button><p class="hint">Die Datei erscheint im Fast-Drop-Posteingang auf Home.</p><button id="list-files">Home-Posteingang laden</button><div id="device-files"></div></div>
+<div class="panel"><h2>Assistent einrichten</h2><label>Aktivierungswort<select id="wake"><option>Aether</option><option>Hey Aether</option><option>Computer</option><option>Jarvis</option></select></label><label>Empfindlichkeit<input id="sensitivity" type="range" min="1" max="5" value="3"></label>
+<label>Mikrofon<select id="mic"><option value="BUILTIN">Handy-Mikrofon</option><option value="USB">USB-Mikrofon</option><option value="HEADSET">Headset</option></select></label><label class="check"><input id="speak" type="checkbox" checked>Antworten vorlesen</label>
+<button id="settings-save" class="primary">Einstellungen übertragen</button>
+<details open><summary>Display, Sprache & Alltag</summary><div id="advanced-settings"></div><button id="advanced-save">Änderungen übertragen</button></details>
+<details><summary>Installierte Skills einrichten</summary><select id="configure-skill"><option>Skill auswählen</option></select><div id="skill-configuration"></div><button id="skill-settings-save">Skill-Einstellungen übertragen</button></details><button id="reset-theme">Home-Standarddesign wiederherstellen</button><button id="forget-device" class="danger">Kopplung am PC entfernen</button></div></div></section>
+</main>
+<div id="toast" role="status" aria-live="polite"></div>
+<dialog id="pair-dialog"><form id="pair-form"><h2>Mit Aether Home verbinden</h2><p>Home und PC müssen im selben WLAN sein. Aktiviere in Home unter Fast Drop die Geräteverwaltung.</p><button id="discover" type="button">Im WLAN suchen</button><div id="found"></div><label>IP-Adresse<input id="host" required placeholder="192.168.178.75"></label><label>Port<input id="port" type="number" min="1" max="65535" required></label><label>Kopplungscode von Home<input id="pair-code" type="password" required autocomplete="off"></label><div class="actions"><button type="button" id="pair-cancel">Abbrechen</button><button type="submit" class="primary">Verbinden</button></div></form></dialog>
+<input type="file" id="file-input" hidden><input type="file" id="json-input" accept=".json" hidden>
+<script src="/app.js"></script></body></html>

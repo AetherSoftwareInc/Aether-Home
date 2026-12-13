@@ -18,3 +18,9 @@
 keystore.properties
 signing/
 aether-home.bundle
+
+# Aether Studio build output
+/studio/.build/
+/studio/dist/
+/studio/*.spec
+**/__pycache__/

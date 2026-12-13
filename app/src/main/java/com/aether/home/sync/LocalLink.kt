@@ -131,7 +131,7 @@ class LocalLink(
     /** Fast Drop v2 aktiv? Handy: immer. Dashboard: nur mit installiertem Skill „Fast Drop v2“ (vom AppContainer gesetzt). */
     @Volatile var dropV2Active: () -> Boolean = { true }
     private val seenV2: MutableSet<String> = java.util.Collections.synchronizedSet(LinkedHashSet())
-    private fun features(): List<String> = if (dropV2Active()) listOf(LinkProtocol.FEATURE_DROP2) else emptyList()
+    private fun features(): List<String> = listOf("studio1") + if (dropV2Active()) listOf(LinkProtocol.FEATURE_DROP2) else emptyList()
 
     private val _transfers = MutableStateFlow<List<Transfer>>(emptyList())
     /** Laufende und letzte Übertragungen (für die Fast-Drop-v2-Ansicht). */
@@ -402,6 +402,8 @@ class LocalLink(
         _ui.update { it.copy(running = false, port = 0) }
     }
 
+    var studioHandler: (suspend (String, ByteArray, Map<String, String>) -> String)? = null
+
     private class Request(val method: String, val path: String, val query: Map<String, String>, val headers: Map<String, String>, val body: ByteArray?, val bodyFile: File?, val bodySha: String)
 
     private suspend fun handle(client: Socket) {
@@ -428,6 +430,14 @@ class LocalLink(
             val ok = LinkProtocol.verify(pairingCode, req.headers[LinkProtocol.HEADER_TIME.lowercase()], req.headers[LinkProtocol.HEADER_SIG.lowercase()], req.path + rawQuery(req.query), req.bodySha, System.currentTimeMillis())
             if (!ok) return respond(out, 401, "{\"error\":\"Kopplungscode passt nicht\"}")
             val from = req.headers[LinkProtocol.HEADER_FROM.lowercase()]?.let { URLDecoder.decode(it, "UTF-8") }?.take(40) ?: "Aether"
+            if (req.path.startsWith("/v1/studio")) {
+                val current = settings.current()
+                if (!current.linkManage || current.deviceMode != DeviceMode.STATIONARY || current.linkCode != pairingCode) {
+                    return respond(out, 403, """{"error":"Geräteverwaltung nicht freigegeben"}""")
+                }
+                val handler = studioHandler ?: return respond(out, 404, """{"error":"Studio fehlt"}""")
+                return respond(out, 200, handler(req.path, req.body ?: ByteArray(0), req.query))
+            }
             when (req.path) {
                 LinkProtocol.PATH_PING -> {
                     val current = settings.current()
@@ -559,6 +569,7 @@ class LocalLink(
         val len = headers["content-length"]?.toLongOrNull() ?: 0L
         val limit = when (path) {
             LinkProtocol.PATH_FILE, LinkProtocol.PATH_V2_ITEM -> LinkProtocol.MAX_FILE_BYTES
+            "/v1/studio-asset" -> 12L * 1024 * 1024
             LinkProtocol.PATH_AUDIO -> LinkProtocol.MAX_AUDIO_BYTES
             else -> 16_384L
         }

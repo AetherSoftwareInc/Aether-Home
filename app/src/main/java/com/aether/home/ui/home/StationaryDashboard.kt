@@ -108,6 +108,7 @@ internal fun StationaryDashboard(
     val unread = inbox.count { it.receivedAt > lastSeenDropAt }
     var chat by rememberSaveable { mutableStateOf(false) }
     var skills by rememberSaveable { mutableStateOf(false) }
+    var more by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(permission, pending) { if (permission != null || pending != null) chat = true }
     val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -201,10 +202,26 @@ internal fun StationaryDashboard(
                 DashboardShortcut(Icons.Rounded.Folder, if (unread > 0) "Fast Drop · $unread neu" else "Fast Drop", onOpenFastDrop)
                 DashboardShortcut(Icons.Rounded.Extension, "Skills") { skills = true }
                 val app = LocalAppContainer.current
-                DashboardShortcut(Icons.Rounded.PhotoCamera, "Kamera") { app.bridge.emit(com.aether.home.system.UiEvent.OPEN_CAMERA) }
-                DashboardShortcut(Icons.Rounded.PhotoLibrary, "Fotos") { app.bridge.emit(com.aether.home.system.UiEvent.OPEN_GALLERY) }
-                DashboardShortcut(Icons.Rounded.Lyrics, "Songtext") { app.bridge.emit(com.aether.home.system.UiEvent.OPEN_LYRICS) }
-                DashboardShortcut(Icons.Rounded.WbSunny, "Briefing") { vm.submit("Morgen-Briefing") }
+                DashboardShortcut(Icons.Rounded.PhotoLibrary, "Mehr") { more = true }
+                if (more) {
+                    androidx.compose.material3.AlertDialog(
+                        onDismissRequest = { more = false },
+                        title = { Text("Mehr auf Aether") },
+                        text = {
+                            Column {
+                                listOf(
+                                    "Kamera" to com.aether.home.system.UiEvent.OPEN_CAMERA,
+                                    "Fotos" to com.aether.home.system.UiEvent.OPEN_GALLERY,
+                                    "Songtext" to com.aether.home.system.UiEvent.OPEN_LYRICS,
+                                ).forEach { (label, event) ->
+                                    TextButton(onClick = { more = false; app.bridge.emit(event) }) { Text(label) }
+                                }
+                                TextButton(onClick = { more = false; vm.submit("Morgen-Briefing") }) { Text("Briefing") }
+                            }
+                        },
+                        confirmButton = { TextButton(onClick = { more = false }) { Text("Schließen") } },
+                    )
+                }
             }
             extraShortcuts?.invoke()
         }

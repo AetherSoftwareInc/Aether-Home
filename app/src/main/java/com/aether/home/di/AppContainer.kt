@@ -152,6 +152,8 @@ class AppContainer(app: Application) {
     ) { guestMode || settings.current().privacyMode }
     val tools = com.aether.home.connectors.ToolsBuiltins(app, http, cloud, radio, connectivity, privateSpotify) { guestMode }
 
+    val studio = com.aether.home.studio.StudioRepository(app)
+
     // ── 0.9: Mini-Memory, Fokus-Modus, NFC, Gastprofil ──
     val memory = com.aether.home.assistant.MemoryRepository(app, appScope)
     val focus = com.aether.home.system.FocusController(settings, household, systemAccess, appScope)
@@ -190,6 +192,9 @@ class AppContainer(app: Application) {
             fileShare.recentImage()?.let { vision.load(it) }
                 ?: link.latestFile { it.startsWith("image/") }?.let { (_, f) -> vision.load(f) }
                 ?: (if (fileShare.hasImagePermission()) fileShare.latestImage()?.let { vision.load(it.uri) } else null)
+        }
+        link.studioHandler = { path, body, query ->
+            com.aether.home.studio.StudioApi.handle(this, path, body, query)
         }
         link.start()
         nightDisplay.reschedule()

@@ -35,6 +35,7 @@ import kotlin.math.abs
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -86,6 +87,13 @@ private fun fresh(fetchedAtMs: Long, maxAge: Long = WEATHER_MAX_AGE_MS) = fetche
 fun ScreensaverScreen() {
     val c = LocalAppContainer.current
     val profile = LocalPowerProfile.current
+    val studioTheme by c.studio.theme.collectAsStateWithLifecycle()
+    if (studioTheme?.screensaver == true) {
+        val vm: com.aether.home.assistant.AssistantViewModel = androidx.lifecycle.viewmodel.compose.viewModel(
+            factory = com.aether.home.assistant.AssistantViewModel.factory(c))
+        com.aether.home.studio.StudioDashboard(c, vm, studioTheme!!, {}, {}, {}, {}, showControls = false)
+        return
+    }
     val scheduler = remember { ScreensaverScheduler(seed = System.currentTimeMillis()) }
 
     // Online-Karten nur zeigen, wenn Daten vorliegen (auch zwischengespeicherte, offline).
@@ -142,8 +150,8 @@ fun ScreensaverScreen() {
 @Composable
 private fun ScreensaverCard(slot: ScreensaverSlot, content: TabContent, dim: Float) {
     val v = slot.variation
-    val accent = remember(v.hueShift) { AetherColors.Accent.shiftHue(v.hueShift) }
-    val shape = RoundedCornerShape(v.cornerRadiusDp.dp)
+    val accent = AetherColors.Accent
+    val shape = RoundedCornerShape(28.dp)
     // Einbrennschutz: Karte (u. a. die Nachtuhr) wandert dauerhaft langsam in einer weichen Schleife.
     val drift = androidx.compose.animation.core.rememberInfiniteTransition(label = "drift")
     val phaseX by drift.animateFloat(
@@ -160,7 +168,7 @@ private fun ScreensaverCard(slot: ScreensaverSlot, content: TabContent, dim: Flo
     Box(Modifier.fillMaxSize().padding(horizontal = 56.dp, vertical = 36.dp)) {
         Box(
             Modifier
-                .align(BiasAlignment(v.biasX, v.biasY))
+                .align(BiasAlignment(0f, 0f))
                 .fillMaxWidth(0.74f)
                 .fillMaxHeight(0.8f)
                 .graphicsLayer {
